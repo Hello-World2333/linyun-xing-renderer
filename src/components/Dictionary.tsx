@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
     Alert,
     Button,
@@ -106,6 +106,7 @@ export function DictionaryPanel({
 }: PanelProps) {
     const [query, setQuery] = useState('');
     const [noteDraft, setNoteDraft] = useState('');
+    const importRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         setNoteDraft(noteKey === null ? '' : (notes[noteKey] ?? ''));
@@ -199,21 +200,24 @@ export function DictionaryPanel({
                         <Button size="small" type="text" onClick={onExportNotes}>
                             导出
                         </Button>
-                        <label className="note-import">
-                            <input
-                                type="file"
-                                accept="application/json"
-                                style={{ display: 'none' }}
-                                onChange={(event) => {
-                                    const file = event.target.files?.[0];
-                                    if (file !== undefined) onImportNotes(file);
-                                    event.target.value = '';
-                                }}
-                            />
-                            <Button size="small" type="text" onClick={(event) => event.stopPropagation()}>
-                                导入
-                            </Button>
-                        </label>
+                        <Button
+                            size="small"
+                            type="text"
+                            onClick={() => importRef.current?.click()}
+                        >
+                            导入
+                        </Button>
+                        <input
+                            ref={importRef}
+                            type="file"
+                            accept="application/json,.json"
+                            style={{ display: 'none' }}
+                            onChange={(event) => {
+                                const file = event.target.files?.[0];
+                                if (file !== undefined) onImportNotes(file);
+                                event.target.value = '';
+                            }}
+                        />
                     </Space>
                 </div>
                 <Input.TextArea

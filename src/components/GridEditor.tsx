@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tag } from 'antd';
 import { CopyOutlined } from '@ant-design/icons';
 import { dictionary } from '../data';
@@ -766,6 +766,31 @@ export function GridEditor({
     const scrollRef = useRef<HTMLDivElement>(null);
     const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
+    // 新增格子/行之后，把选中的那格滚进可视区
+    useEffect(() => {
+        const container = scrollRef.current;
+        if (container === null || selection === null) return;
+        const cell = container.querySelector(
+            `[data-cell="${selection.row}-${selection.col}"]`,
+        );
+        if (cell === null) return;
+
+        const cellRect = cell.getBoundingClientRect();
+        const rect = container.getBoundingClientRect();
+        const margin = 16;
+
+        if (cellRect.right > rect.right - margin) {
+            container.scrollLeft += cellRect.right - rect.right + margin;
+        } else if (cellRect.left < rect.left + margin) {
+            container.scrollLeft -= rect.left - cellRect.left + margin;
+        }
+        if (cellRect.bottom > rect.bottom - margin) {
+            container.scrollTop += cellRect.bottom - rect.bottom + margin;
+        } else if (cellRect.top < rect.top + margin) {
+            container.scrollTop -= rect.top - cellRect.top + margin;
+        }
+    }, [selection, rows]);
+
     // 空白处按住左键、或者任意处按中键：平移编辑区，不用去够滚动条
     const startPan = (event: React.MouseEvent) => {
         const el = scrollRef.current;
@@ -870,6 +895,7 @@ export function GridEditor({
                                 <span className="insert-line" />
                             </div>
                             <div
+                                data-cell={`${rowIndex}-${colIndex}`}
                                 className={`grid-square ${isSelected ? 'grid-square-selected' : ''} ${
                                     hoverCell === key ? 'grid-square-hover' : ''
                                 }`}

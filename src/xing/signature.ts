@@ -80,6 +80,37 @@ export function makeSignature(shape: Shape, size = DEFAULT_SIZE): Signature {
     return { size, data: blurred, aspect, ink };
 }
 
+/**
+ * 允许整体平移 ±radius 像素的余弦相似度。
+ * 手写的字和字典字形经常差一两像素，直接算余弦会低得离谱。
+ */
+export function similarityShifted(a: Signature, b: Signature, radius = 1): number {
+    if (a.size !== b.size) return 0;
+    const n = a.size;
+    let best = 0;
+
+    for (let dy = -radius; dy <= radius; dy += 1) {
+        for (let dx = -radius; dx <= radius; dx += 1) {
+            let dot = 0;
+            let normB = 0;
+            for (let y = 0; y < n; y += 1) {
+                const by = y + dy;
+                if (by < 0 || by >= n) continue;
+                for (let x = 0; x < n; x += 1) {
+                    const bx = x + dx;
+                    if (bx < 0 || bx >= n) continue;
+                    const bv = b.data[by * n + bx];
+                    dot += a.data[y * n + x] * bv;
+                    normB += bv * bv;
+                }
+            }
+            if (normB > 0) best = Math.max(best, dot / Math.sqrt(normB));
+        }
+    }
+
+    return Math.max(0, Math.min(1, best));
+}
+
 /** 余弦相似度，0~1。 */
 export function similarity(a: Signature, b: Signature): number {
     if (a.size !== b.size) return 0;
