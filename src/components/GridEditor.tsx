@@ -319,29 +319,21 @@ function NodeBox({
     };
 
     // 除了整格（path 为空）以外，节点自己可以直接拖动
-    const dragProps =
-        path.length === 0 && node.kind !== 'word'
-            ? {}
-            : {
-                  draggable: true,
-                  onDragStart: (event: React.DragEvent) => {
-                      event.stopPropagation();
-                      // 按住 Shift：拖的是整个格子；否则是拖这个字/函数本身
-                      if (event.shiftKey) {
-                          event.dataTransfer.setData(
-                              'text/xing-cell',
-                              JSON.stringify({ row: cellRef.row, col: cellRef.col }),
-                          );
-                      } else {
-                          event.dataTransfer.setData(
-                              'text/xing-node',
-                              JSON.stringify({ ...cellRef, path }),
-                          );
-                      }
-                      event.dataTransfer.effectAllowed = 'move';
-                  },
-                  onMouseDown: (event: React.MouseEvent) => event.stopPropagation(),
-              };
+    // 拖动从哪开始决定拖什么：
+    // 在字形/函数框上开始 = 拖这个字/函数本身（占用整格时也一样）；
+    // 在格子边缘的空白处开始 = 拖整个格子（由外层 .grid-square 处理）。
+    const dragProps = {
+        draggable: true,
+        onDragStart: (event: React.DragEvent) => {
+            event.stopPropagation();
+            event.dataTransfer.setData(
+                'text/xing-node',
+                JSON.stringify({ ...cellRef, path }),
+            );
+            event.dataTransfer.effectAllowed = 'move';
+        },
+        onMouseDown: (event: React.MouseEvent) => event.stopPropagation(),
+    };
 
     const select = (event: React.MouseEvent) => {
         event.stopPropagation();
@@ -918,7 +910,7 @@ export function GridEditor({
             </div>
 
             <div className="grid-hint">
-                <Tag color="default">拖字/函数 = 移动它本身；按住 Shift 拖 = 移动整个格子</Tag>
+                <Tag color="default">在字/函数上拖 = 移动它本身；从格子边缘空白处拖 = 移动整格</Tag>
                 <Tag color="default">拖到右侧 ＋ 加一格，拖到底部 ＋ 加一行</Tag>
                 <Tag color="default">格子之间的竖线是插入位，拖到那里会插进去</Tag>
             </div>
