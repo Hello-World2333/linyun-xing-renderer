@@ -1,49 +1,16 @@
-import { Button, Dropdown, Empty, InputNumber, Select, Tag, Tooltip, Typography } from 'antd';
-import type { MenuProps } from 'antd';
+import { useState } from 'react';
+import { Button, Empty, InputNumber, Select, Tag, Tooltip, Typography } from 'antd';
 import { WordGlyph } from './Glyph';
-import type { EditorNode } from '../xing/editor';
-import { BIN_OPS, UN_OPS, type BinOp, type Modifier, type UnOp } from '../xing/geometry';
+import {
+    splitRows,
+    type EditorNode,
+    type EditorSentence,
+} from '../xing/editor';
+import { BIN_OPS, type BinOp, type Modifier, type UnOp } from '../xing/geometry';
 import { dictionary } from '../data';
+import { BIN_LABELS, MODIFIER_LABELS, UN_LABELS } from './labels';
 
 const { Text } = Typography;
-
-export const BIN_LABELS: Record<BinOp, string> = {
-    lr: '左右拼接',
-    ud: '上下拼接',
-    oi: '内嵌',
-    ou: '内嵌·上靠',
-    od: '内嵌·下靠',
-    ol: '内嵌·左靠',
-    or: '内嵌·右靠',
-    our: '内嵌·右上',
-    oul: '内嵌·左上',
-    odr: '内嵌·右下',
-    odl: '内嵌·左下',
-    over: '完全重叠',
-};
-
-export const UN_LABELS: Record<UnOp, string> = {
-    d: '左右双联',
-    vd: '上下双联',
-    t: '三联',
-    q: '四联',
-    shrink: '缩小',
-    flr: '左右镜像',
-    fud: '上下镜像',
-    fb: '旋转 180°',
-};
-
-export const MODIFIER_LABELS: Record<Modifier, string> = {
-    eq: '等大',
-    first: '前半更大',
-    second: '后半更大',
-    spaced: '间距大',
-    tight: '间距小',
-    tighter: '间距最小',
-    more: '内层更大',
-    less: '内层更小',
-    tiny: '内层最小',
-};
 
 const SPLIT_MODS: Modifier[] = ['eq', 'first', 'second', 'spaced', 'tight', 'tighter'];
 const INNER_MODS: Modifier[] = ['more', 'less', 'tiny'];
@@ -54,54 +21,176 @@ function modifiersOf(op: string): Modifier[] {
     return [];
 }
 
-const wrapItems: MenuProps['items'] = [
-    {
-        type: 'group',
-        label: '拼接',
-        children: [
-            { key: 'bin:lr', label: BIN_LABELS.lr },
-            { key: 'bin:ud', label: BIN_LABELS.ud },
-        ],
-    },
-    {
-        type: 'group',
-        label: '内嵌',
-        children: (['oi', 'ou', 'od', 'ol', 'or', 'our', 'oul', 'odr', 'odl'] as BinOp[]).map(
-            (op) => ({ key: `bin:${op}`, label: BIN_LABELS[op] }),
-        ),
-    },
-    {
-        type: 'group',
-        label: '其它结构',
-        children: [
-            { key: 'bin:over', label: BIN_LABELS.over },
-            ...(['d', 'vd', 't', 'q', 'shrink'] as UnOp[]).map((op) => ({
-                key: `un:${op}`,
-                label: UN_LABELS[op],
-            })),
-            ...(['flr', 'fud', 'fb'] as UnOp[]).map((op) => ({
-                key: `un:${op}`,
-                label: UN_LABELS[op],
-            })),
-            { key: 'exp', label: '指数（加横线）' },
-        ],
-    },
+const WORD_MIME = 'text/xing-word';
+const FN_MIME = 'text/xing-fn';
+
+/* ================================================================== *
+ * 函数菜单
+ * ================================================================== */
+
+type FnKey = `bin:${BinOp}` | `un:${UnOp}` | 'exp';
+
+interface FnSpec {
+    key: FnKey;
+    label: string;
+}
+
+const FN_SPECS: FnSpec[] = [
+    ...(['lr', 'ud'] as BinOp[]).map((op) => ({ key: `bin:${op}` as FnKey, label: BIN_LABELS[op] })),
+    ...(['oi', 'ou', 'od', 'ol', 'or', 'our', 'oul', 'odr', 'odl'] as BinOp[]).map((op) => ({
+        key: `bin:${op}` as FnKey,
+        label: BIN_LABELS[op],
+    })),
+    { key: 'bin:over', label: BIN_LABELS.over },
+    ...(['d', 'vd', 't', 'q', 'shrink'] as UnOp[]).map((op) => ({
+        key: `un:${op}` as FnKey,
+        label: UN_LABELS[op],
+    })),
+    ...(['flr', 'fud', 'fb'] as UnOp[]).map((op) => ({
+        key: `un:${op}` as FnKey,
+        label: UN_LABELS[op],
+    })),
+    { key: 'exp', label: '指数' },
 ];
 
-function wrapNode(node: EditorNode, key: string): EditorNode {
+/** 用两个小方块示意结构关系。 */
+function FnIcon({ op }: { op: string }) {
+    const box = (x: number, y: number, w: number, h: number, key: string, fill = false) => (
+        <rect
+            key={key}
+            x={x}
+            y={y}
+            width={w}
+            height={h}
+            rx={1.5}
+            fill={fill ? '#d9b36c' : 'none'}
+            stroke="#d9b36c"
+            strokeWidth={1.4}
+        />
+    );
+
+    if (op === 'bin:lr' || op === 'un:d')
+        return (
+            <svg width={26} height={26} viewBox="0 0 26 26">
+                {box(2, 6, 9, 14, 'a')}
+                {box(15, 6, 9, 14, 'b')}
+            </svg>
+        );
+    if (op === 'bin:ud' || op === 'un:vd')
+        return (
+            <svg width={26} height={26} viewBox="0 0 26 26">
+                {box(6, 2, 14, 9, 'a')}
+                {box(6, 15, 14, 9, 'b')}
+            </svg>
+        );
+    if (op === 'un:t')
+        return (
+            <svg width={26} height={26} viewBox="0 0 26 26">
+                {box(6, 2, 14, 6, 'a')}
+                {box(2, 17, 10, 7, 'b')}
+                {box(14, 17, 10, 7, 'c')}
+            </svg>
+        );
+    if (op === 'un:q')
+        return (
+            <svg width={26} height={26} viewBox="0 0 26 26">
+                {box(2, 2, 10, 10, 'a')}
+                {box(14, 2, 10, 10, 'b')}
+                {box(2, 14, 10, 10, 'c')}
+                {box(14, 14, 10, 10, 'd')}
+            </svg>
+        );
+    if (op === 'un:shrink')
+        return (
+            <svg width={26} height={26} viewBox="0 0 26 26">
+                {box(7, 7, 12, 12, 'a')}
+            </svg>
+        );
+    if (op === 'bin:over')
+        return (
+            <svg width={26} height={26} viewBox="0 0 26 26">
+                {box(3, 3, 14, 14, 'a')}
+                {box(9, 9, 14, 14, 'b')}
+            </svg>
+        );
+    if (op.startsWith('bin:')) {
+        const relation = op.slice(4);
+        const pos: Record<string, [number, number]> = {
+            ou: [10, 3],
+            od: [10, 15],
+            ol: [3, 10],
+            or: [15, 10],
+            our: [15, 3],
+            oul: [3, 3],
+            odr: [15, 15],
+            odl: [3, 15],
+        };
+        const [ix, iy] = pos[relation] ?? [10, 10];
+        return (
+            <svg width={26} height={26} viewBox="0 0 26 26">
+                {box(2, 2, 22, 22, 'outer')}
+                {box(ix, iy, 8, 8, 'inner', true)}
+            </svg>
+        );
+    }
+    if (op === 'un:flr' || op === 'un:fud' || op === 'un:fb')
+        return (
+            <svg width={26} height={26} viewBox="0 0 26 26">
+                {box(7, 7, 12, 12, 'a')}
+                <text x={13} y={18} textAnchor="middle" fontSize={11} fill="#d9b36c">
+                    {op === 'un:flr' ? '↔' : op === 'un:fud' ? '↕' : '⟳'}
+                </text>
+            </svg>
+        );
+    return (
+        <svg width={26} height={26} viewBox="0 0 26 26">
+            {box(5, 10, 16, 12, 'a')}
+            {box(3, 3, 20, 3, 'bar')}
+        </svg>
+    );
+}
+
+export function FunctionMenu() {
+    return (
+        <div className="fn-menu">
+            {FN_SPECS.map((spec) => (
+                <div
+                    key={spec.key}
+                    className="fn-chip"
+                    draggable
+                    data-fn={spec.key}
+                    title={`拖到纸上：${spec.label}`}
+                    onDragStart={(event) => {
+                        event.dataTransfer.setData(FN_MIME, spec.key);
+                        event.dataTransfer.effectAllowed = 'copy';
+                    }}
+                >
+                    <FnIcon op={spec.key} />
+                    <span>{spec.label}</span>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+/* ================================================================== *
+ * 节点
+ * ================================================================== */
+
+function wrapWith(node: EditorNode, key: string): EditorNode {
     if (key === 'exp') return { kind: 'exp', a: node, power: 1 };
     const [kind, op] = key.split(':');
-    if (kind === 'bin') {
-        return { kind: 'bin', op: op as BinOp, a: node, b: { kind: 'empty' } };
-    }
+    if (kind === 'bin') return { kind: 'bin', op: op as BinOp, a: node, b: { kind: 'empty' } };
     return { kind: 'un', op: op as UnOp, a: node };
 }
 
-const WORD_MIME = 'text/xing-word';
-
-function readWord(event: React.DragEvent): string | null {
+function readDrop(event: React.DragEvent): { word?: string; fn?: string } {
     const word = event.dataTransfer.getData(WORD_MIME) || event.dataTransfer.getData('text/plain');
-    return word && word.trim() !== '' ? word.trim() : null;
+    const fn = event.dataTransfer.getData(FN_MIME);
+    return {
+        word: word && word.trim() !== '' ? word.trim() : undefined,
+        fn: fn || undefined,
+    };
 }
 
 interface NodeViewProps {
@@ -111,25 +200,36 @@ interface NodeViewProps {
 }
 
 function NodeView({ node, path, onEdit }: NodeViewProps) {
+    const [hover, setHover] = useState(false);
+
     const dropProps = {
         onDragOver: (event: React.DragEvent) => {
             event.preventDefault();
             event.stopPropagation();
+            setHover(true);
+        },
+        onDragLeave: (event: React.DragEvent) => {
+            event.stopPropagation();
+            setHover(false);
         },
         onDrop: (event: React.DragEvent) => {
             event.preventDefault();
             event.stopPropagation();
-            const word = readWord(event);
-            if (word !== null && dictionary.get(word) !== undefined) {
+            setHover(false);
+            const { word, fn } = readDrop(event);
+            if (word !== undefined) {
+                if (dictionary.get(word) === undefined) return;
                 onEdit(path, () => ({ kind: 'word', word }));
+            } else if (fn !== undefined) {
+                onEdit(path, (current) => wrapWith(current, fn));
             }
         },
     };
 
     if (node.kind === 'empty') {
         return (
-            <div className="slot-empty" {...dropProps}>
-                <span>拖入部件</span>
+            <div className={`slot-empty ${hover ? 'slot-hover' : ''}`} {...dropProps}>
+                <span>拖字 / 函数</span>
             </div>
         );
     }
@@ -137,34 +237,25 @@ function NodeView({ node, path, onEdit }: NodeViewProps) {
     if (node.kind === 'word') {
         const entry = dictionary.get(node.word);
         return (
-            <div className="node node-word" {...dropProps}>
+            <div className={`node node-word ${hover ? 'node-hover' : ''}`} {...dropProps}>
                 <div className="node-glyph">
-                    <WordGlyph word={node.word} size={46} />
+                    <WordGlyph word={node.word} size={42} />
                 </div>
                 <div className="node-meta">
-                    <Text strong style={{ fontSize: 13 }}>
+                    <Text strong style={{ fontSize: 12 }}>
                         {entry?.zh ?? node.word}
                     </Text>
-                    <Text type="secondary" style={{ fontSize: 11 }}>
+                    <Text type="secondary" style={{ fontSize: 10 }}>
                         {node.word}
                     </Text>
                 </div>
-                <div className="node-actions">
-                    <Dropdown
-                        menu={{
-                            items: wrapItems,
-                            onClick: ({ key }) => onEdit(path, (current) => wrapNode(current, key)),
-                        }}
-                        trigger={['click']}
-                    >
-                        <Button size="small" type="text" data-testid="wrap">
-                            包一层
-                        </Button>
-                    </Dropdown>
-                    <Button size="small" type="text" onClick={() => onEdit(path, () => ({ kind: 'empty' }))}>
-                        清除
-                    </Button>
-                </div>
+                <Button
+                    size="small"
+                    type="text"
+                    onClick={() => onEdit(path, () => ({ kind: 'empty' }))}
+                >
+                    清除
+                </Button>
             </div>
         );
     }
@@ -172,38 +263,20 @@ function NodeView({ node, path, onEdit }: NodeViewProps) {
     if (node.kind === 'bin') {
         const mods = modifiersOf(node.op);
         return (
-            <div className="node node-group">
+            <div className={`node node-group ${hover ? 'node-hover' : ''}`} {...dropProps}>
                 <div className="node-head">
-                    <Select
-                        size="small"
-                        value={node.op}
-                        style={{ width: 130 }}
-                        options={BIN_OPS.map((op) => ({ value: op, label: BIN_LABELS[op] }))}
-                        onChange={(op) =>
-                            onEdit(path, (current) =>
-                                current.kind === 'bin'
-                                    ? {
-                                          ...current,
-                                          op,
-                                          mod:
-                                              current.mod !== undefined &&
-                                              modifiersOf(op).includes(current.mod)
-                                                  ? current.mod
-                                                  : undefined,
-                                          rawMod: undefined,
-                                      }
-                                    : current,
-                            )
-                        }
-                    />
+                    <Tag color="gold">{BIN_LABELS[node.op]}</Tag>
                     {mods.length > 0 ? (
                         <Select
                             size="small"
                             allowClear
                             placeholder="修饰符"
-                            style={{ width: 118 }}
+                            style={{ width: 112 }}
                             value={node.mod}
-                            options={mods.map((mod) => ({ value: mod, label: MODIFIER_LABELS[mod] }))}
+                            options={mods.map((mod) => ({
+                                value: mod,
+                                label: MODIFIER_LABELS[mod],
+                            }))}
                             onChange={(mod) =>
                                 onEdit(path, (current) =>
                                     current.kind === 'bin'
@@ -214,7 +287,7 @@ function NodeView({ node, path, onEdit }: NodeViewProps) {
                         />
                     ) : null}
                     {node.rawMod !== undefined && node.mod === undefined ? (
-                        <Tooltip title="这个词在游戏里用了组合修饰符，DSL 关键字无法完整表达；改动任意字段会丢失该修饰符">
+                        <Tooltip title="该词使用了组合修饰符，DSL 关键字无法完整表达；改动任一字段会丢失">
                             <Tag color="orange">修饰符 {node.rawMod}</Tag>
                         </Tooltip>
                     ) : null}
@@ -236,21 +309,13 @@ function NodeView({ node, path, onEdit }: NodeViewProps) {
         );
     }
 
+    if (node.kind === 'line') return null;
+
     if (node.kind === 'un') {
         return (
-            <div className="node node-group">
+            <div className={`node node-group ${hover ? 'node-hover' : ''}`} {...dropProps}>
                 <div className="node-head">
-                    <Select
-                        size="small"
-                        value={node.op}
-                        style={{ width: 130 }}
-                        options={UN_OPS.map((op) => ({ value: op, label: UN_LABELS[op] }))}
-                        onChange={(op) =>
-                            onEdit(path, (current) =>
-                                current.kind === 'un' ? { ...current, op } : current,
-                            )
-                        }
-                    />
+                    <Tag color="gold">{UN_LABELS[node.op]}</Tag>
                     <Button
                         size="small"
                         type="text"
@@ -269,16 +334,16 @@ function NodeView({ node, path, onEdit }: NodeViewProps) {
     }
 
     return (
-        <div className="node node-group">
+        <div className={`node node-group ${hover ? 'node-hover' : ''}`} {...dropProps}>
             <div className="node-head">
-                <Text style={{ fontSize: 12 }}>指数</Text>
+                <Tag color="gold">指数</Tag>
                 <InputNumber
                     size="small"
                     value={node.power}
                     min={-6}
                     max={6}
                     step={1}
-                    style={{ width: 74 }}
+                    style={{ width: 68 }}
                     onChange={(value) =>
                         onEdit(path, (current) =>
                             current.kind === 'exp' ? { ...current, power: value ?? 0 } : current,
@@ -288,7 +353,9 @@ function NodeView({ node, path, onEdit }: NodeViewProps) {
                 <Button
                     size="small"
                     type="text"
-                    onClick={() => onEdit(path, (current) => (current.kind === 'exp' ? current.a : current))}
+                    onClick={() =>
+                        onEdit(path, (current) => (current.kind === 'exp' ? current.a : current))
+                    }
                 >
                     解包
                 </Button>
@@ -300,24 +367,95 @@ function NodeView({ node, path, onEdit }: NodeViewProps) {
     );
 }
 
+/* ================================================================== *
+ * 纸面（整句）
+ * ================================================================== */
+
 interface ComposerProps {
-    tree: EditorNode | null;
-    onEdit: (path: number[], update: (node: EditorNode) => EditorNode) => void;
+    cells: EditorSentence;
+    selected: number;
+    onSelect: (index: number) => void;
+    onEdit: (index: number, path: number[], update: (node: EditorNode) => EditorNode) => void;
+    onAddCell: () => void;
+    onAddLine: () => void;
+    onRemoveCell: () => void;
 }
 
-export function Composer({ tree, onEdit }: ComposerProps) {
-    if (tree === null) {
-        return (
-            <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="当前 DSL 不是一个字形（多字句子或解析失败），拼字台暂不可用"
-            />
-        );
-    }
+export function Composer({
+    cells,
+    selected,
+    onSelect,
+    onEdit,
+    onAddCell,
+    onAddLine,
+    onRemoveCell,
+}: ComposerProps) {
+    const rows = splitRows(cells);
+    const hasCell = cells.some((cell) => cell.kind !== 'line');
 
     return (
-        <div className="composer">
-            <NodeView node={tree} path={[]} onEdit={onEdit} />
+        <div className="composer-wrap">
+            <FunctionMenu />
+
+            <div className="paper-toolbar">
+                <Button size="small" onClick={onAddCell}>
+                    ＋ 空格
+                </Button>
+                <Button size="small" onClick={onAddLine}>
+                    ↵ 换行
+                </Button>
+                <Button size="small" danger onClick={onRemoveCell} disabled={!hasCell}>
+                    删除选中
+                </Button>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                    点格子选中，右侧按这个字查字典
+                </Text>
+            </div>
+
+            <div className="paper">
+                {rows.length === 0 ? (
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="纸是空的" />
+                ) : (
+                    rows.map((row, rowIndex) => (
+                        <div className="paper-row" key={rowIndex}>
+                            {row.length === 0 ? (
+                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                    （空行）
+                                </Text>
+                            ) : (
+                                row.map(({ node, index }) => (
+                                    <div
+                                        key={index}
+                                        className={`cell ${index === selected ? 'cell-selected' : ''}`}
+                                        onClick={() => onSelect(index)}
+                                        onDragOver={(event) => event.preventDefault()}
+                                        onDrop={(event) => {
+                                            event.preventDefault();
+                                            event.stopPropagation();
+                                            const { word, fn } = readDrop(event);
+                                            if (word !== undefined && dictionary.get(word) !== undefined) {
+                                                onEdit(index, [], () => ({ kind: 'word', word }));
+                                            } else if (fn !== undefined) {
+                                                onEdit(index, [], (current) => wrapWith(current, fn));
+                                            }
+                                        }}
+                                    >
+                                        {node.kind === 'empty' ? (
+                                            <div className="cell-empty">拖字 / 函数</div>
+                                        ) : node.kind === 'line' ? null : (
+                                            <NodeView
+                                                node={node}
+                                                path={[]}
+                                                onEdit={(path, update) => onEdit(index, path, update)}
+                                            />
+                                        )}
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    ))
+                )}
+            </div>
         </div>
     );
 }

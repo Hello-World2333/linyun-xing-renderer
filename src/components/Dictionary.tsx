@@ -15,7 +15,6 @@ import {
 import { dictionary, WORDS } from '../data';
 import type { WordEntry } from '../xing/dictionary';
 import { WordGlyph } from './Glyph';
-import { BIN_LABELS, MODIFIER_LABELS, UN_LABELS } from './Composer';
 
 const { Text, Paragraph } = Typography;
 
@@ -64,11 +63,12 @@ function EntryLine({
 interface PanelProps {
     match: MatchResult | null;
     ready: boolean;
+    selected: number;
     onOpen: (word: string) => void;
     onUse: (word: string) => void;
 }
 
-export function DictionaryPanel({ match, ready, onOpen, onUse }: PanelProps) {
+export function DictionaryPanel({ match, ready, selected, onOpen, onUse }: PanelProps) {
     const [query, setQuery] = useState('');
 
     const results = query.trim() === ''
@@ -86,7 +86,20 @@ export function DictionaryPanel({ match, ready, onOpen, onUse }: PanelProps) {
     return (
         <div className="dict-panel">
             <div className="panel-title">
-                <span>字典</span>
+                <span>
+                    字典
+                    {selected >= 0 ? (
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                            {' '}
+                            · 第 {selected + 1} 格
+                        </Text>
+                    ) : (
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                            {' '}
+                            · 未选中
+                        </Text>
+                    )}
+                </span>
                 <Tag color="default">{WORDS.length} 词</Tag>
             </div>
 
@@ -308,9 +321,9 @@ export function HelpDrawer({ open, onClose }: { open: boolean; onClose: () => vo
                 <Text strong>例子</Text>
             </Paragraph>
             <Paragraph>
-                <Text code>ud(person think)</Text> —— 人 + 想 = 爱
+                <Text code>ud(oi(head loop tiny) think)</Text> —— 心（头里嵌循环）+ 想 = 爱
                 <br />
-                <Text code>oi(head loop tiny)</Text> —— 心脏（头里嵌一个循环）
+                <Text code>oi(head loop tiny)</Text> —— 心脏
                 <br />
                 <Text code>lr(place warm)</Text> —— 左右拼接
                 <br />
@@ -320,4 +333,3 @@ export function HelpDrawer({ open, onClose }: { open: boolean; onClose: () => vo
     );
 }
 
-export { BIN_LABELS, MODIFIER_LABELS, UN_LABELS };

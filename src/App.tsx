@@ -22,37 +22,54 @@ import { dictionary, WORDS } from './data';
 import {
     DslError,
     evalNode,
-    isSingleGlyph,
-    nodesToDsl,
     nodeFromWord,
     nodeKey,
     parseDsl,
     type Node,
 } from './xing/dsl';
-import { evalEditor, fromNode, toNode, updateAt, type EditorNode } from './xing/editor';
-import { normalize } from './xing/geometry';
+import {
+    evalEditor,
+    fromNode,
+    sentenceFromNodes,
+    sentenceToDsl,
+    splitRows,
+    toNode,
+    updateAt,
+    type EditorNode,
+    type EditorSentence,
+} from './xing/editor';
+import { normalize, type Shape } from './xing/geometry';
 import { makeSignature, similarity, type Signature } from './xing/signature';
 import { shapeToSvg } from './xing/render';
-import { Glyph, WordGlyph } from './components/Glyph';
-import { SentencePreview } from './components/SentencePreview';
+import { Glyph } from './components/Glyph';
 import { Palette } from './components/Palette';
 import { Composer } from './components/Composer';
 import { DictionaryPanel, HelpDrawer, WordDrawer, type MatchResult } from './components/Dictionary';
 
 const { Text } = Typography;
 
-const DEFAULT_DSL = 'ud(person think)';
+const DEFAULT_DSL = 'ud(oi(head loop tiny) think)';
 
 const THEMES = {
-    ink: { bg: '#0d0d10', fg: '#FFE6B3', label: '墨纸' },
-    paper: { bg: '#f6f0e2', fg: '#1b1b1b', label: '白纸' },
+    ink: { bg: '#0d0d10', fg: '#FFE6B3' },
+    paper: { bg: '#f6f0e2', fg: '#1b1b1b' },
 } as const;
 
 type ThemeName = keyof typeof THEMES;
 
+function initialCells(): EditorSentence {
+    try {
+        return sentenceFromNodes(parseDsl(DEFAULT_DSL, dictionary));
+    } catch {
+        return [{ kind: 'empty' }];
+    }
+}
+
 export default function App() {
+    const [cells, setCells] = useState<EditorSentence>(initialCells);
+    const [selected, setSelected] = useState(0);
     const [dsl, setDsl] = useState(DEFAULT_DSL);
-    const [pendingTree, setPendingTree] = useState<EditorNode | null>(null);
+    const [dslError, setDslError] = useState<DslError | null>(null);
     const [themeName, setThemeName] = useState<ThemeName>('ink');
     const [recent, setRecent] = useState<string[]>([]);
     const [drawerWord, setDrawerWord] = useState<string | null>(null);
@@ -60,7 +77,7 @@ export default function App() {
     const [index, setIndex] = useState<Map<string, Signature> | null>(null);
     const [progress, setProgress] = useState(0);
 
-    /* ---------- 字形索引（用于相似度匹配） ---------- */
+    /* ---------- 字形索引 ---------- */
     useEffect(() => {
         let cancelled = false;
         const map = new Map<string, Signature>();
@@ -73,7 +90,7 @@ export default function App() {
                 try {
                     map.set(entry.word, makeSignature(dictionary.shape(entry.word)));
                 } catch {
-                    /* 个别词数据异常时跳过 */
+                    /* 跳过异常词 */
                 }
             }
             if (cancelled) return;
@@ -88,48 +105,31 @@ export default function App() {
         };
     }, []);
 
-    /* ---------- DSL 解析 ---------- */
-    const parsed = useMemo(() => {
-        try {
-            return { ok: true as const, nodes: parseDsl(dsl, dictionary) };
-        } catch (error) {
-            const dslError =
-                error instanceof DslError ? error : new DslError(String(error));
-            return { ok: false as const, error: dslError };
-        }
-    }, [dsl]);
+    /* ---------- 选中格子的字形与匹配 ---------- */
+    const selectedCell = cells[selected] ?? null;
+    const selectedNode = useMemo<Node | null>(
+        () => (selectedCell === null || selectedCell.kind === 'line' ? null : toNode(selectedCell)),
+        [selectedCell],
+    );
 
-    const tree = useMemo<EditorNode | null>(() => {
-        if (pendingTree !== null) return pendingTree;
-        if (parsed.ok && isSingleGlyph(parsed.nodes)) return fromNode(parsed.nodes[0]);
-        return null;
-    }, [pendingTree, parsed]);
-
-    const completeNode = useMemo<Node | null>(() => {
-        if (pendingTree !== null) return toNode(pendingTree);
-        if (parsed.ok && isSingleGlyph(parsed.nodes)) return parsed.nodes[0];
-        return null;
-    }, [pendingTree, parsed]);
-
-    const currentShape = useMemo(() => {
-        if (pendingTree !== null) return evalEditor(pendingTree, dictionary);
-        if (completeNode !== null) {
+    const selectedShape = useMemo<Shape | null>(() => {
+        if (selectedCell === null || selectedCell.kind === 'line') return null;
+        if (selectedNode !== null) {
             try {
-                return evalNode(completeNode, dictionary);
+                return evalNode(selectedNode, dictionary);
             } catch {
                 return null;
             }
         }
-        return null;
-    }, [pendingTree, completeNode]);
+        return evalEditor(selectedCell, dictionary);
+    }, [selectedCell, selectedNode]);
 
-    /* ---------- 字典匹配 ---------- */
     const match = useMemo<MatchResult | null>(() => {
-        if (index === null || currentShape === null || completeNode === null) return null;
+        if (index === null || selectedShape === null || selectedNode === null) return null;
 
         let signature: Signature;
         try {
-            signature = makeSignature(currentShape);
+            signature = makeSignature(selectedShape);
         } catch {
             return null;
         }
@@ -147,68 +147,121 @@ export default function App() {
         const exact = scored.filter((item) => item.score >= 0.995).map((item) => item.entry);
         const exactWords = new Set(exact.map((entry) => entry.word));
 
-        const key = nodeKey(completeNode);
+        const key = nodeKey(selectedNode);
         const structural = WORDS.filter(
             (entry) =>
                 !exactWords.has(entry.word) &&
                 (dictionary.key(entry.word) === key ||
-                    (completeNode.kind === 'word' && completeNode.word === entry.word)),
+                    (selectedNode.kind === 'word' && selectedNode.word === entry.word)),
         );
 
         const structuralWords = new Set(structural.map((entry) => entry.word));
         const similar = scored
-            .filter((item) => !exactWords.has(item.entry.word) && !structuralWords.has(item.entry.word))
+            .filter(
+                (item) => !exactWords.has(item.entry.word) && !structuralWords.has(item.entry.word),
+            )
             .slice(0, 8);
 
         return { exact, structural, similar };
-    }, [index, currentShape, completeNode]);
+    }, [index, selectedShape, selectedNode]);
 
-    /* ---------- 操作 ---------- */
+    /* ---------- 编辑 ---------- */
+    const applyCells = useCallback((next: EditorSentence) => {
+        setCells(next);
+        setDsl(sentenceToDsl(next));
+        setDslError(null);
+
+        const glyphIndices = next
+            .map((cell, cellIndex) => (cell.kind === 'line' ? -1 : cellIndex))
+            .filter((cellIndex) => cellIndex >= 0);
+        if (glyphIndices.length === 0) {
+            setSelected(-1);
+        } else if (!glyphIndices.includes(selected)) {
+            setSelected(glyphIndices[glyphIndices.length - 1]);
+        }
+    }, [selected]);
+
+    const handleDslChange = useCallback((value: string) => {
+        setDsl(value);
+        try {
+            const nodes = parseDsl(value, dictionary);
+            const next = sentenceFromNodes(nodes);
+            setCells(next);
+            setDslError(null);
+            const glyphIndices = next
+                .map((cell, cellIndex) => (cell.kind === 'line' ? -1 : cellIndex))
+                .filter((cellIndex) => cellIndex >= 0);
+            if (glyphIndices.length > 0 && !glyphIndices.includes(selected)) {
+                setSelected(glyphIndices[0]);
+            }
+        } catch (error) {
+            setDslError(error instanceof DslError ? error : new DslError(String(error)));
+        }
+    }, [selected]);
+
+    const handleCellEdit = useCallback(
+        (cellIndex: number, path: number[], update: (node: EditorNode) => EditorNode) => {
+            const next = cells.map((cell, i) =>
+                i === cellIndex ? updateAt(cell, path, update) : cell,
+            );
+            applyCells(next);
+        },
+        [cells, applyCells],
+    );
+
     const remember = useCallback((word: string) => {
         setRecent((current) => [word, ...current.filter((item) => item !== word)].slice(0, 16));
     }, []);
 
     const useWord = useCallback(
         (word: string) => {
-            setDsl(word);
-            setPendingTree(null);
+            const next = [...cells];
+            if (selected >= 0 && selected < next.length && next[selected].kind !== 'line') {
+                next[selected] = { kind: 'word', word };
+            } else {
+                next.push({ kind: 'word', word });
+                setSelected(next.length - 1);
+            }
+            applyCells(next);
             remember(word);
         },
-        [remember],
+        [cells, selected, applyCells, remember],
     );
 
     const expandWord = useCallback(
         (word: string) => {
-            const node = nodeFromWord(word, dictionary);
-            setPendingTree(fromNode(node));
-            setDsl(nodesToDsl([node]));
+            const cell = fromNode(nodeFromWord(word, dictionary));
+            const next = [...cells];
+            if (selected >= 0 && selected < next.length && next[selected].kind !== 'line') {
+                next[selected] = cell;
+            } else {
+                next.push(cell);
+                setSelected(next.length - 1);
+            }
+            applyCells(next);
             remember(word);
         },
-        [remember],
+        [cells, selected, applyCells, remember],
     );
 
-    const handlePaletteSelect = useCallback(
-        (word: string) => {
-            setDrawerWord(word);
-        },
-        [],
-    );
+    const addCell = useCallback(() => {
+        const next = [...cells, { kind: 'empty' } as EditorNode];
+        setCells(next);
+        setDsl(sentenceToDsl(next));
+        setSelected(next.length - 1);
+    }, [cells]);
 
-    const handleTreeEdit = useCallback(
-        (path: number[], update: (node: EditorNode) => EditorNode) => {
-            if (tree === null) return;
-            const next = updateAt(tree, path, update);
-            setPendingTree(next);
-            const node = toNode(next);
-            if (node !== null) setDsl(nodesToDsl([node]));
-        },
-        [tree],
-    );
+    const addLine = useCallback(() => {
+        const next = [...cells, { kind: 'line' } as EditorNode];
+        setCells(next);
+        setDsl(sentenceToDsl(next));
+    }, [cells]);
 
-    const handleDslChange = useCallback((value: string) => {
-        setDsl(value);
-        setPendingTree(null);
-    }, []);
+    const removeCell = useCallback(() => {
+        if (selected < 0) return;
+        const next = cells.filter((_, i) => i !== selected);
+        applyCells(next.length === 0 ? [{ kind: 'empty' }] : next);
+    }, [cells, selected, applyCells]);
 
     const randomWord = useCallback(() => {
         const entry = WORDS[Math.floor(Math.random() * WORDS.length)];
@@ -220,9 +273,9 @@ export default function App() {
     }, [dsl]);
 
     const exportSvg = useCallback(() => {
-        if (currentShape === null) return;
+        if (selectedShape === null) return;
         const palette = THEMES[themeName];
-        const svg = shapeToSvg(normalize(currentShape), {
+        const svg = shapeToSvg(normalize(selectedShape), {
             stroke: palette.fg,
             background: palette.bg,
         });
@@ -233,11 +286,10 @@ export default function App() {
         link.download = 'xing.svg';
         link.click();
         URL.revokeObjectURL(url);
-    }, [currentShape, themeName]);
+    }, [selectedShape, themeName]);
 
     const palette = THEMES[themeName];
-    const previewShape = currentShape === null ? null : normalize(currentShape);
-    const single = parsed.ok && isSingleGlyph(parsed.nodes) ? parsed.nodes[0] : null;
+    const rows = splitRows(cells);
 
     return (
         <ConfigProvider
@@ -258,7 +310,7 @@ export default function App() {
                         <div>
                             <div className="app-title">林芸的兴语渲染器</div>
                             <div className="app-subtitle">
-                                拖拽拼字 · DSL 实时渲染 · 字形查字典（{WORDS.length} 词）
+                                拼字 · DSL · 逐字查字典（{WORDS.length} 词）
                             </div>
                         </div>
                         <Space>
@@ -278,13 +330,21 @@ export default function App() {
 
                     <main className="app-grid">
                         <section className="col col-left">
-                            <Palette recent={recent} onSelect={handlePaletteSelect} onUse={useWord} />
+                            <Palette recent={recent} onSelect={setDrawerWord} onUse={useWord} />
                         </section>
 
                         <section className="col col-center">
                             <div className="panel preview-panel">
                                 <div className="panel-title">
-                                    <span>预览</span>
+                                    <span>
+                                        纸面
+                                        {selected >= 0 ? (
+                                            <Text type="secondary" style={{ fontSize: 12 }}>
+                                                {' '}
+                                                · 选中第 {selected + 1} 格
+                                            </Text>
+                                        ) : null}
+                                    </span>
                                     <Space>
                                         <Segmented
                                             size="small"
@@ -302,54 +362,91 @@ export default function App() {
                                             size="small"
                                             icon={<DownloadOutlined />}
                                             onClick={exportSvg}
-                                            disabled={previewShape === null}
+                                            disabled={selectedShape === null}
                                         >
-                                            导出 SVG
+                                            导出选中字
                                         </Button>
                                     </Space>
                                 </div>
 
-                                <div
-                                    className="preview-stage"
-                                    style={{ background: palette.bg }}
-                                >
-                                    {previewShape !== null ? (
-                                        <Glyph shape={previewShape} size={300} stroke={palette.fg} />
-                                    ) : parsed.ok && parsed.nodes.length > 1 ? (
-                                        <SentencePreview
-                                            nodes={parsed.nodes}
-                                            cell={104}
-                                            stroke={palette.fg}
-                                        />
-                                    ) : (
-                                        <Text style={{ color: palette.fg, opacity: 0.6 }}>
-                                            {parsed.ok ? '没有可渲染的内容' : 'DSL 有语法错误'}
-                                        </Text>
-                                    )}
+                                <div className="sentence-canvas" style={{ background: palette.bg }}>
+                                    {rows.map((row, rowIndex) => (
+                                        <div className="sentence-row" key={rowIndex}>
+                                            {row.length === 0 ? (
+                                                <span className="sentence-empty-row">（空行）</span>
+                                            ) : (
+                                                row.map(({ node, index: cellIndex }) => {
+                                                    const shape =
+                                                        node.kind === 'line'
+                                                            ? null
+                                                            : evalEditor(node, dictionary);
+                                                    return (
+                                                        <div
+                                                            key={cellIndex}
+                                                            className={`sentence-cell ${
+                                                                cellIndex === selected
+                                                                    ? 'sentence-cell-selected'
+                                                                    : ''
+                                                            }`}
+                                                            onClick={() => setSelected(cellIndex)}
+                                                            title={
+                                                                selectedNode !== null &&
+                                                                cellIndex === selected
+                                                                    ? '当前选中'
+                                                                    : '点击选中'
+                                                            }
+                                                        >
+                                                            {shape !== null ? (
+                                                                <Glyph
+                                                                    shape={shape}
+                                                                    size={124}
+                                                                    stroke={palette.fg}
+                                                                />
+                                                            ) : (
+                                                                <div
+                                                                    className="sentence-blank"
+                                                                    style={{ color: palette.fg }}
+                                                                >
+                                                                    空
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })
+                                            )}
+                                        </div>
+                                    ))}
                                 </div>
 
                                 <div className="preview-foot">
-                                    {single !== null && single.kind === 'word' ? (
-                                        <Space size={8}>
-                                            <WordGlyph word={single.word} size={22} />
-                                            <Text type="secondary">
-                                                {dictionary.get(single.word)?.zh ?? single.word}
-                                            </Text>
-                                        </Space>
-                                    ) : (
-                                        <Text type="secondary" style={{ fontSize: 12 }}>
-                                            {previewShape === null
-                                                ? '—'
-                                                : '这是拼出来的字形，右侧可以查它对应哪个词'}
-                                        </Text>
-                                    )}
+                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                        点任意一格 → 右侧查这个字；拖函数到纸上、拖字到虚线空位就能继续写。
+                                    </Text>
                                 </div>
                             </div>
 
                             <div className="panel">
                                 <div className="panel-title">
+                                    <span>拼字台</span>
+                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                        函数拖到格子/节点上包一层，字拖进虚线空位
+                                    </Text>
+                                </div>
+                                <Composer
+                                    cells={cells}
+                                    selected={selected}
+                                    onSelect={setSelected}
+                                    onEdit={handleCellEdit}
+                                    onAddCell={addCell}
+                                    onAddLine={addLine}
+                                    onRemoveCell={removeCell}
+                                />
+                            </div>
+
+                            <div className="panel">
+                                <div className="panel-title">
                                     <span>DSL</span>
-                                    {parsed.ok ? (
+                                    {dslError === null ? (
                                         <Tag color="green">语法正确</Tag>
                                     ) : (
                                         <Tag color="red">语法错误</Tag>
@@ -362,34 +459,20 @@ export default function App() {
                                     spellCheck={false}
                                     style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
                                 />
-                                {!parsed.ok ? (
+                                {dslError !== null ? (
                                     <Alert
                                         style={{ marginTop: 8 }}
                                         type="error"
                                         showIcon
-                                        message={parsed.error.message}
-                                        description={
-                                            parsed.error.pos > 0
-                                                ? `大致位置：第 ${parsed.error.pos + 1} 个字符附近`
-                                                : undefined
-                                        }
+                                        title={dslError.message}
                                     />
                                 ) : (
                                     <Text type="secondary" style={{ fontSize: 12 }}>
-                                        语法和渲染器一致：空格分隔参数，例如{' '}
-                                        <Text code>ud(person think)</Text>
+                                        空格分隔格子，<Text code>|</Text> 是空格子，
+                                        <Text code>line()</Text> 换行。例：
+                                        <Text code>ud(oi(head loop tiny) think)</Text>
                                     </Text>
                                 )}
-                            </div>
-
-                            <div className="panel">
-                                <div className="panel-title">
-                                    <span>拼字台</span>
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
-                                        从左边拖字到节点上，或用节点里的「包一层」
-                                    </Text>
-                                </div>
-                                <Composer tree={tree} onEdit={handleTreeEdit} />
                             </div>
                         </section>
 
@@ -397,6 +480,7 @@ export default function App() {
                             <DictionaryPanel
                                 match={match}
                                 ready={index !== null}
+                                selected={selected}
                                 onOpen={setDrawerWord}
                                 onUse={(word) => {
                                     useWord(word);

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { CSSProperties } from 'react';
-import type { Shape } from '../xing/geometry';
+import { normalize, type Shape } from '../xing/geometry';
 import { shapeToPath } from '../xing/render';
 import { dictionary } from '../data';
 
@@ -23,7 +23,8 @@ export function Glyph({
     style,
     className,
 }: GlyphProps) {
-    const path = useMemo(() => (shape ? shapeToPath(shape) : ''), [shape]);
+    // 统一按最长边归一化，避免超出 viewBox 被裁掉（缩略图、抽屉、拼字台都用这一处）
+    const path = useMemo(() => (shape ? shapeToPath(normalize(shape)) : ''), [shape]);
     const hasBackground = background !== undefined && background !== 'transparent';
 
     return (

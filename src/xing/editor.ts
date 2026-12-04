@@ -1,12 +1,14 @@
 import type { BinOp, Modifier, Shape, UnOp } from './geometry';
 import { MODIFIER_FLAGS, compose, exponent, repeat } from './geometry';
-import type { Node } from './dsl';
+import { nodeToDsl, type Node } from './dsl';
 import type { Dictionary } from './dictionary';
 
 /** 拼字台用的节点：比 DSL 的 Node 多一个「空槽」。 */
 export type EditorNode =
     | { kind: 'word'; word: string }
     | { kind: 'empty' }
+    /** 句子里的换行标记，只出现在顶层。 */
+    | { kind: 'line' }
     | { kind: 'bin'; op: BinOp; a: EditorNode; b: EditorNode; mod?: Modifier; rawMod?: string }
     | { kind: 'un'; op: UnOp; a: EditorNode }
     | { kind: 'exp'; a: EditorNode; power: number };
@@ -40,6 +42,7 @@ export function toNode(node: EditorNode): Node | null {
         case 'word':
             return { kind: 'word', word: node.word };
         case 'empty':
+        case 'line':
             return null;
         case 'bin': {
             const a = toNode(node.a);
@@ -64,6 +67,7 @@ export function evalEditor(node: EditorNode, dict: Dictionary): Shape | null {
         case 'word':
             return dict.shape(node.word);
         case 'empty':
+        case 'line':
             return null;
         case 'bin': {
             const a = evalEditor(node.a, dict);
@@ -115,4 +119,38 @@ export function nodeAt(root: EditorNode, path: number[]): EditorNode {
         else break;
     }
     return current;
+}
+
+/* ================================================================== *
+ * 整句
+ * ================================================================== */
+
+/** 纸面 = 一串格子；line 是换行标记，empty 是空格子（DSL 里写作 `|`）。 */
+export type EditorSentence = EditorNode[];
+
+export function sentenceToDsl(cells: EditorSentence): string {
+    const parts = cells.map((cell) => {
+        if (cell.kind === 'line') return 'line()';
+        const node = toNode(cell);
+        return node === null ? '|' : nodeToDsl(node);
+    });
+    return parts.join(' ');
+}
+
+export function sentenceFromNodes(nodes: Node[]): EditorSentence {
+    return nodes.map((node) => {
+        if (node.kind === 'line') return { kind: 'line' } as EditorNode;
+        if (node.kind === 'blank') return { kind: 'empty' } as EditorNode;
+        return fromNode(node);
+    });
+}
+
+/** 按换行标记切成多行，保留全局下标。 */
+export function splitRows(cells: EditorSentence): { node: EditorNode; index: number }[][] {
+    const rows: { node: EditorNode; index: number }[][] = [[]];
+    cells.forEach((node, index) => {
+        if (node.kind === 'line') rows.push([]);
+        else rows[rows.length - 1].push({ node, index });
+    });
+    return rows;
 }
