@@ -186,12 +186,16 @@ export function layoutCell(node: EditorNode, dict: Dictionary): CellLayout {
 
     const laid = layoutNode(node, dict);
     const ink: Shape = laid.shape.filter((_, index) => !laid.ghost[index]);
-    if (ink.length === 0) {
+
+    // 一个实心笔画都没有（比如刚拖出来一个 ud，两个参数都还空着）：
+    // 用占位方块的位置来定位空位，否则会出现「只有一个虚线框」的情况。
+    const ref: Shape = ink.length > 0 ? ink : laid.shape;
+    if (ref.length === 0) {
         return { shape: [], regions: [] };
     }
 
-    const inkBox = bounds(ink);
-    const normalized = normalize(ink);
+    const inkBox = bounds(ref);
+    const normalized = normalize(ref);
     const normBox = bounds(normalized);
 
     // 用 ink 自身的变换把区域一起搬过去
@@ -201,7 +205,7 @@ export function layoutCell(node: EditorNode, dict: Dictionary): CellLayout {
     const xf: Xf = { sx: scale, sy: scale, ox, oy };
 
     return {
-        shape: normalized,
+        shape: ink.length > 0 ? normalized : [],
         regions: laid.regions.map((region) => ({ ...region, box: applyXf(xf, region.box) })),
     };
 }
