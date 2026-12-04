@@ -290,13 +290,22 @@ export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerPro
         <Drawer
             open={entry !== undefined}
             onClose={onClose}
-            size={520}
+            size="min(520px, 100vw)"
+            rootClassName="word-drawer"
+            styles={{
+                body: { padding: 'clamp(12px, 4vw, 24px)', overflowWrap: 'anywhere' },
+            }}
             title={entry === undefined ? '' : entry.zh}
         >
             {entry === undefined ? null : (
                 <Space direction="vertical" size={16} style={{ width: '100%' }}>
                     <div className="drawer-glyph">
-                        <WordGlyph word={entry.word} size={220} background="#0d0d10" />
+                        <WordGlyph
+                            word={entry.word}
+                            size={220}
+                            background="#0d0d10"
+                            style={{ maxWidth: '100%', height: 'auto' }}
+                        />
                     </div>
 
                     <div>
@@ -330,11 +339,12 @@ export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerPro
                     <div>
                         <Text type="secondary">造字拆解</Text>
                         <Paragraph style={{ marginBottom: 6 }}>{entry.comp}</Paragraph>
-                        <Space wrap>
+                        <Space wrap className="word-components" style={{ maxWidth: '100%' }}>
                             {dictionary.componentNames(entry).map((component) => (
                                 <Button
                                     key={component.word}
                                     size="small"
+                                    style={{ maxWidth: '100%', height: 'auto', minHeight: 36, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
                                     onClick={() => onOpen(component.word)}
                                 >
                                     {component.zh}（{component.word}）
@@ -343,7 +353,7 @@ export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerPro
                         </Space>
                     </div>
 
-                    <Space>
+                    <Space wrap className="word-drawer-actions">
                         <Button type="primary" onClick={() => onUse(entry.word)}>
                             写到选中格
                         </Button>
@@ -391,9 +401,10 @@ export function HelpModal({ open, onClose }: { open: boolean; onClose: () => voi
             open={open}
             onCancel={onClose}
             footer={null}
-            width={860}
+            width="min(860px, calc(100vw - 24px))"
+            className="dsl-help-modal"
             title="兴语 DSL 说明"
-            styles={{ body: { maxHeight: '72vh', overflowY: 'auto' } }}
+            styles={{ body: { maxHeight: '72dvh', overflowY: 'auto', overflowWrap: 'anywhere' } }}
         >
             <Paragraph>
                 兴语是「部件 + 结构」拼出来的：字典里每个词都有自己的字形，词与词按关系组合成新字。
@@ -406,6 +417,7 @@ export function HelpModal({ open, onClose }: { open: boolean; onClose: () => voi
                 pagination={false}
                 rowKey={(row) => row[0]}
                 dataSource={SYNTAX_ROWS}
+                scroll={{ x: 520 }}
                 columns={[
                     { title: '规则', dataIndex: 0, width: 180 },
                     { title: '说明', dataIndex: 1 },
@@ -421,6 +433,7 @@ export function HelpModal({ open, onClose }: { open: boolean; onClose: () => voi
                 pagination={false}
                 rowKey={(row) => row[0]}
                 dataSource={DSL_ROWS}
+                scroll={{ x: 520 }}
                 columns={[
                     { title: '写法', dataIndex: 0, width: 200 },
                     { title: '含义', dataIndex: 1 },

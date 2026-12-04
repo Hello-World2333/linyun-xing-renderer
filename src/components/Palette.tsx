@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Empty, Input, Segmented, Tag, Typography } from 'antd';
+import { Button, Empty, Input, Segmented, Tag, Typography } from 'antd';
 import { BASE_WORDS, WORDS, dictionary } from '../data';
 import { searchWords } from '../xing/search';
 import type { WordEntry } from '../xing/dictionary';
@@ -68,15 +68,24 @@ export function Palette({ recent, notes, onSelect, onUse }: Props) {
                     </Text>
                     <div className="recent-row">
                         {recentEntries.map((entry) => (
-                            <span
-                                key={entry.word}
-                                className="recent-chip"
-                                onClick={() => onSelect(entry.word)}
-                            onDoubleClick={() => onUse(entry.word)}
-                                title={`${entry.zh}（${entry.word}）`}
-                            >
-                                <WordGlyph word={entry.word} size={22} />
-                            </span>
+                            <div key={entry.word} className="recent-item">
+                                <button
+                                    type="button"
+                                    className="recent-chip"
+                                    onClick={() => onSelect(entry.word)}
+                                    title={`${entry.zh}（${entry.word}）`}
+                                    aria-label={`查看${entry.zh}的详情`}
+                                >
+                                    <WordGlyph word={entry.word} size={22} />
+                                </button>
+                                <Button
+                                    className="recent-use"
+                                    aria-label={`使用${entry.zh}`}
+                                    onClick={() => onUse(entry.word)}
+                                >
+                                    使用
+                                </Button>
+                            </div>
                         ))}
                     </div>
                 </div>
@@ -109,6 +118,18 @@ export function Palette({ recent, notes, onSelect, onUse }: Props) {
                                 <span className="palette-zh">{entry.zh}</span>
                                 <span className="palette-en">{entry.word}</span>
                             </div>
+                            <Button
+                                className="palette-row-use"
+                                aria-label={`使用${entry.zh}`}
+                                draggable={false}
+                                style={{ marginLeft: 'auto', flexShrink: 0, minHeight: 40 }}
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    onUse(entry.word);
+                                }}
+                            >
+                                使用
+                            </Button>
                         </div>
                     ))
                 )}

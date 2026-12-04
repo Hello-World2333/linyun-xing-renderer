@@ -225,6 +225,7 @@ function initialRows(): EditorNode[][] {
 export default function App() {
     const [rows, setRows] = useState<EditorNode[][]>(() => loadStoredRows() ?? initialRows());
     const [selection, setSelection] = useState<Selection | null>({ row: 0, col: 0, path: [] });
+    const [mobilePanel, setMobilePanel] = useState<'editor' | 'palette' | 'dictionary'>('editor');
     const [view, setView] = useState<'edit' | 'render'>('edit');
     const [dsl, setDsl] = useState(() => rowsToDsl(loadStoredRows() ?? initialRows()));
     const [saved, setSaved] = useState(false);
@@ -1244,10 +1245,13 @@ export default function App() {
                                 {saved ? ' · 已自动保存' : ''}
                             </div>
                         </div>
-                        <Space>
+                        <Space className="header-actions" wrap>
                             <Segmented
                                 value={view}
-                                onChange={(value) => setView(value as 'edit' | 'render')}
+                                onChange={(value) => {
+                                    setView(value as 'edit' | 'render');
+                                    setMobilePanel('editor');
+                                }}
                                 options={[
                                     { label: '编辑', value: 'edit' },
                                     { label: '渲染', value: 'render' },
@@ -1301,13 +1305,13 @@ export default function App() {
                         </Space>
                     </header>
 
-                    <main className="app-grid">
+                    <main className="app-grid" data-mobile-panel={mobilePanel}>
                         <section className="col col-left">
                             <Palette
                                 recent={recent}
                                 notes={notes}
                                 onSelect={setDrawerWord}
-                                onUse={useWord}
+                                onUse={(word) => { useWord(word); setMobilePanel('editor'); }}
                             />
                         </section>
 
@@ -1322,7 +1326,7 @@ export default function App() {
                                                 · {rowsCount} 行 {cellsCount} 格
                                             </Text>
                                         </span>
-                                        <Space>
+                                        <Space wrap>
                                             <Button
                                                 size="small"
                                                 icon={<UndoOutlined />}
@@ -1357,7 +1361,7 @@ export default function App() {
 
                                     <div className="fn-menu-wrap">
                                         <Text type="secondary" style={{ fontSize: 12 }}>
-                                            函数（拖到格子里的字形上）
+                                            函数（点按应用到选中位置，也可拖入）
                                         </Text>
                                         <FunctionMenu
                                             onApply={(key) => {
@@ -1406,7 +1410,7 @@ export default function App() {
                                                     ? ` · 路径 ${selection.path.join('.')}`
                                                     : ''}
                                             </Text>
-                                            <Space>
+                                            <Space wrap>
                                                 {selectedSubNode?.kind === 'exp' ? (
                                                     <Space size={6}>
                                                         <Text type="secondary" style={{ fontSize: 12 }}>
@@ -1455,6 +1459,15 @@ export default function App() {
                                                         onChange={setModifier}
                                                     />
                                                 ) : null}
+                                                <Button size="small" icon={<CopyOutlined />} onClick={() => copyToClipboard(selectedSubNode)}>
+                                                    复制选中
+                                                </Button>
+                                                <Button size="small" disabled={selection.col === 0} onClick={() => handleMoveCellTo(selection, selection.row, selection.col - 1)}>
+                                                    前移
+                                                </Button>
+                                                <Button size="small" disabled={selection.col >= (rows[selection.row]?.length ?? 0) - 1} onClick={() => handleMoveCellTo(selection, selection.row, selection.col + 2)}>
+                                                    后移
+                                                </Button>
                                                 <Button size="small" onClick={unwrapAt}>
                                                     解包
                                                 </Button>
@@ -1469,7 +1482,7 @@ export default function App() {
                                 <div className="panel">
                                     <div className="panel-title">
                                         <span>渲染</span>
-                                        <Space>
+                                        <Space wrap>
                                             <Text type="secondary" style={{ fontSize: 12 }}>
                                                 点任意一格回到编辑并选中它
                                             </Text>
@@ -1522,9 +1535,9 @@ export default function App() {
                                             · {clip.length} 条
                                         </Text>
                                     </span>
-                                    <Space>
+                                    <Space wrap>
                                         <Text type="secondary" style={{ fontSize: 12 }}>
-                                            拖出来是复制；从书写板拖过来是移动
+                                            点「使用」填入选中位置，也可拖拽复制
                                         </Text>
                                         <Popconfirm
                                             title="清空剪切板？"
@@ -1594,8 +1607,21 @@ export default function App() {
                                                     );
                                                 }}
                                             />
-                                            <span
+                                            <Button
+                                                className="clip-use"
+                                                size="small"
+                                                disabled={selectedSubNode === null}
+                                                onClick={() => {
+                                                    if (selection === null) return;
+                                                    updateCell(selection.row, selection.col, (cell) =>
+                                                        updateAt(cell, selection.path, () => cloneNode(node)),
+                                                    );
+                                                }}
+                                            >使用</Button>
+                                            <button
+                                                type="button"
                                                 className="cell-close"
+                                                aria-label="从剪切板移除"
                                                 title="从剪切板移除"
                                                 onClick={() =>
                                                     setClipWithHistory(
@@ -1604,12 +1630,12 @@ export default function App() {
                                                 }
                                             >
                                                 ×
-                                            </span>
+                                            </button>
                                         </div>
                                     ))}
                                     {clip.length === 0 ? (
                                         <Text type="secondary" style={{ fontSize: 12 }}>
-                                            空——在书写板里悬停字/函数右上角的复制按钮，就能把它放进这里
+                                            选中字或函数后，点「复制选中」即可存入剪切板
                                         </Text>
                                     ) : null}
                                 </div>
@@ -1687,6 +1713,7 @@ export default function App() {
                                 onOpen={setDrawerWord}
                                 onUse={(word) => {
                                     useWord(word);
+                                    setMobilePanel('editor');
                                     setDrawerWord(null);
                                 }}
                             />
@@ -1698,15 +1725,27 @@ export default function App() {
                         </section>
                     </main>
 
+                    <nav className="mobile-nav" aria-label="工作区切换">
+                        {([
+                            ['editor', '书写板'],
+                            ['palette', '部件库'],
+                            ['dictionary', '字典 / 备注'],
+                        ] as const).map(([key, label]) => (
+                            <button key={key} type="button" aria-pressed={mobilePanel === key}
+                                onClick={() => setMobilePanel(key)}>{label}</button>
+                        ))}
+                    </nav>
                     <WordDrawer
                         word={drawerWord}
                         onClose={() => setDrawerWord(null)}
                         onUse={(word) => {
                             useWord(word);
+                            setMobilePanel('editor');
                             setDrawerWord(null);
                         }}
                         onExpand={(word) => {
                             expandWord(word);
+                            setMobilePanel('editor');
                             setDrawerWord(null);
                         }}
                         onOpen={setDrawerWord}
@@ -1716,7 +1755,7 @@ export default function App() {
                         open={hwOpen}
                         onClose={() => setHwOpen(false)}
                         index={index}
-                        onUse={useWord}
+                        onUse={(word) => { useWord(word); setMobilePanel('editor'); }}
                     />
                 </div>
             </AntApp>

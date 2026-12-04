@@ -1201,3 +1201,302 @@ body.hw-drawing * {
     user-select: none !important;
     -webkit-user-select: none !important;
 }
+
+/* 保留格子的实际尺寸，长句在画布内滚动。 */
+.grid-square,
+.grid-cell-wrap,
+.render-cell,
+.clip-square {
+    flex-shrink: 0;
+}
+
+button.fn-chip,
+button.grid-add,
+button.grid-add-row,
+button.cell-close {
+    font-family: inherit;
+    color: inherit;
+}
+
+button.cell-close {
+    border: 0;
+}
+
+button.grid-add,
+button.grid-add-row {
+    background: transparent;
+}
+
+.recent-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+button.recent-chip {
+    background: #121217;
+    color: inherit;
+    font: inherit;
+}
+
+.clip-use {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+}
+
+.mobile-nav,
+.grid-hint-mobile {
+    display: none;
+}
+
+button:focus-visible,
+[role='button']:focus-visible {
+    outline: 2px solid #d9b36c;
+    outline-offset: 3px;
+}
+
+@media (max-width: 1080px) {
+    .app {
+        padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .app-header {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 14px max(12px, env(safe-area-inset-right, 0px)) 12px max(12px, env(safe-area-inset-left, 0px));
+    }
+
+    .app-title {
+        font-size: 19px;
+        letter-spacing: 1px;
+    }
+
+    .header-actions {
+        gap: 8px !important;
+    }
+
+    .app-grid {
+        display: block;
+        padding: 10px max(10px, env(safe-area-inset-right, 0px)) 10px max(10px, env(safe-area-inset-left, 0px));
+        min-width: 0;
+    }
+
+    .app-grid > .col {
+        display: none;
+    }
+
+    .app-grid[data-mobile-panel='editor'] > .col-center,
+    .app-grid[data-mobile-panel='palette'] > .col-left,
+    .app-grid[data-mobile-panel='dictionary'] > .col-right {
+        display: flex;
+    }
+
+    .palette,
+    .dict-panel {
+        max-height: none;
+        height: auto;
+    }
+
+    .palette {
+        padding: 12px;
+        border: 1px solid #24242c;
+        border-radius: 10px;
+        background: #141419;
+    }
+
+    .palette-list,
+    .dict-results {
+        overflow: visible;
+    }
+
+    .mobile-nav {
+        position: fixed;
+        z-index: 100;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        padding: 8px max(10px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+        border-top: 1px solid #32323c;
+        background: #121216;
+        box-shadow: 0 -6px 20px rgba(0, 0, 0, .25);
+    }
+
+    .mobile-nav button {
+        min-height: 48px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        color: #aaa6a0;
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+        touch-action: manipulation;
+    }
+
+    .mobile-nav button[aria-pressed='true'] {
+        background: #2a251c;
+        border-color: #6a5633;
+        color: #ffe6b3;
+    }
+
+    .fn-menu {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding: 8px;
+        scroll-snap-type: x proximity;
+    }
+
+    .fn-chip {
+        flex: 0 0 auto;
+        min-height: 44px;
+        scroll-snap-align: start;
+    }
+
+    .grid-scroll {
+        max-height: 55dvh;
+        min-height: 240px;
+        overscroll-behavior-x: contain;
+    }
+
+    .grid-hint-desktop {
+        display: none;
+    }
+
+    .grid-hint-mobile {
+        display: block;
+        font-size: 12px;
+        color: #9993a0;
+        line-height: 1.6;
+    }
+
+    .selection-bar > .ant-space {
+        width: 100%;
+    }
+
+    .panel-title > .ant-space {
+        max-width: 100%;
+    }
+
+    .ant-tag {
+        white-space: normal;
+    }
+
+    .trash-zone {
+        display: none;
+    }
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+    .app .ant-btn,
+    .ant-modal .ant-btn,
+    .ant-drawer .ant-btn,
+    .ant-popconfirm .ant-btn {
+        min-height: 44px;
+        height: auto;
+        min-width: 44px;
+    }
+
+    .app .ant-segmented-item-label {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .app .ant-input,
+    .app .ant-input-number-input,
+    .app .ant-select,
+    .ant-modal .ant-input,
+    .ant-drawer .ant-input {
+        font-size: 16px !important;
+    }
+
+    .app .ant-input-affix-wrapper,
+    .app .ant-select,
+    .app .ant-input-number-input {
+        min-height: 44px;
+    }
+
+    .palette-row {
+        min-height: 56px;
+    }
+
+    .palette-row-text {
+        flex: 1;
+    }
+
+    .recent-chip {
+        min-width: 44px;
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .cell-close {
+        opacity: 1;
+        width: 36px;
+        height: 36px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 22px;
+        color: #c5bdb0;
+    }
+
+    .nbox-copy {
+        display: none;
+    }
+
+    .grid-add,
+    .grid-add-row {
+        min-height: 48px;
+    }
+
+    .fn-chip,
+    .palette-row,
+    .cell-close,
+    .grid-add,
+    .grid-add-row,
+    .entry-card,
+    .hw-card,
+    .recent-chip,
+    .ant-btn {
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: rgba(217, 179, 108, .16);
+    }
+
+    .fn-chip:active,
+    .palette-row:active,
+    .hw-card:active,
+    .entry-card:active {
+        background: #30291f;
+        border-color: #d9b36c;
+    }
+
+    .hw-results {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .hw-en {
+        max-width: 100%;
+        overflow-wrap: anywhere;
+    }
+
+    .ant-modal {
+        max-width: calc(100vw - 20px);
+        top: 12px;
+        padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        scroll-behavior: auto !important;
+        transition: none !important;
+    }
+}

@@ -142,8 +142,9 @@ export function FunctionMenu({ onApply }: { onApply?: (key: string) => void }) {
     return (
         <div className="fn-menu">
             {FN_SPECS.map((spec) => (
-                <div
+                <button
                     key={spec.key}
+                    type="button"
                     className="fn-chip"
                     draggable
                     data-fn={spec.key}
@@ -156,7 +157,7 @@ export function FunctionMenu({ onApply }: { onApply?: (key: string) => void }) {
                 >
                     <FnIcon op={spec.key} />
                     <span>{spec.label}</span>
-                </div>
+                </button>
             ))}
         </div>
     );
@@ -792,15 +793,16 @@ export function GridEditor({
     }, [selection, rows]);
 
     // 空白处按住左键、或者任意处按中键：平移编辑区，不用去够滚动条
-    const startPan = (event: React.MouseEvent) => {
+    const startPan = (event: React.PointerEvent<HTMLDivElement>) => {
+        // 触摸和触控笔使用浏览器原生滚动，只有鼠标进入拖动平移逻辑。
+        if (event.pointerType !== 'mouse') return;
         const el = scrollRef.current;
         if (!el) return;
         const target = event.target as HTMLElement;
         const blank =
             target === el ||
             target.classList.contains('grid-row') ||
-            target.classList.contains('grid-scroll') ||
-            target.classList.contains('grid-add-row');
+            target.classList.contains('grid-scroll');
         if (event.button !== 1 && !(event.button === 0 && blank)) return;
 
         event.preventDefault();
@@ -828,7 +830,7 @@ export function GridEditor({
             <div
                 className="grid-scroll"
                 ref={scrollRef}
-                onMouseDown={startPan}
+                onPointerDown={startPan}
                 onAuxClick={(event) => event.preventDefault()}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={(event) => {
@@ -935,8 +937,10 @@ export function GridEditor({
                                     }
                                     onDropRoot={(payload) => onDropCell(rowIndex, colIndex, payload)}
                                 />
-                                <span
+                                <button
+                                    type="button"
                                     className="cell-close"
+                                    aria-label="删除这一格"
                                     title="删除这一格"
                                     onClick={(event) => {
                                         event.stopPropagation();
@@ -944,7 +948,7 @@ export function GridEditor({
                                     }}
                                 >
                                     ×
-                                </span>
+                                </button>
                             </div>
                             </div>
                         );
@@ -973,8 +977,10 @@ export function GridEditor({
                         <span className="insert-line" />
                     </div>
 
-                    <div
+                    <button
+                        type="button"
                         className="grid-add"
+                        aria-label="新增一格"
                         title="拖字/函数到这里新增一格"
                         onDragOver={(event) => event.preventDefault()}
                         onDrop={(event) =>
@@ -983,7 +989,7 @@ export function GridEditor({
                         onClick={() => onAddCell(rowIndex)}
                     >
                         ＋
-                    </div>
+                    </button>
                 </div>
                 </div>
             ))}
@@ -1007,21 +1013,26 @@ export function GridEditor({
                 <span className="insert-row-line" />
             </div>
 
-            <div
+            <button
+                type="button"
                 className="grid-add-row"
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={(event) => acceptDrop(event, (payload) => onAddRow(payload))}
                 onClick={() => onAddRow()}
             >
                 ＋ 新增一行
-            </div>
+            </button>
 
             </div>
 
-            <div className="grid-hint">
+            <div className="grid-hint grid-hint-desktop">
                 <Tag color="default">在字/函数上拖 = 移动它本身；从格子边缘空白处拖 = 移动整格</Tag>
                 <Tag color="default">拖到右侧 ＋ 加一格，拖到底部 ＋ 加一行</Tag>
                 <Tag color="default">格子之间的竖线是插入位，拖到那里会插进去</Tag>
+            </div>
+            <div className="grid-hint grid-hint-mobile">
+                <Tag color="default">点选格子或参数，再点字词或函数填入</Tag>
+                <Tag color="default">手指滑动查看画布，点 ＋ 新增格子或行</Tag>
             </div>
         </div>
     );

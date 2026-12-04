@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Empty, Modal, Progress, Space, Typography } from 'antd';
 import { DeleteOutlined, SearchOutlined } from '@ant-design/icons';
 import { WORDS } from '../data';
@@ -52,32 +52,52 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
     const [hits, setHits] = useState<Hit[] | null>(null);
     const svgRef = useRef<SVGSVGElement>(null);
 
-    const toLocal = (event: React.PointerEvent): Vec2 => {
-        const rect = svgRef.current?.getBoundingClientRect();
-        if (rect === undefined) return [0, 0];
-        return [event.clientX - rect.left, event.clientY - rect.top];
+    const activePointerRef = useRef<number | null>(null);
+
+    const toLocal = (event: React.PointerEvent<SVGSVGElement>): Vec2 => {
+        const svg = event.currentTarget;
+        const matrix = svg.getScreenCTM();
+        if (matrix === null) return [0, 0];
+        const point = svg.createSVGPoint();
+        point.x = event.clientX;
+        point.y = event.clientY;
+        const local = point.matrixTransform(matrix.inverse());
+        return [Math.max(0, Math.min(SIZE, local.x)), Math.max(0, Math.min(SIZE, local.y))];
     };
 
-    const reset = () => {
+    const cancelDrawing = useCallback(() => {
+        const pointerId = activePointerRef.current;
+        activePointerRef.current = null;
         drawingRef.current = null;
-        setStrokes([]);
+        document.body.classList.remove('hw-drawing');
+        const svg = svgRef.current;
+        if (pointerId !== null && svg?.hasPointerCapture(pointerId)) {
+            svg.releasePointerCapture(pointerId);
+        }
         setDrawing(null);
+    }, []);
+
+    const reset = () => {
+        cancelDrawing();
+        setStrokes([]);
         setHits(null);
     };
 
-    // 一打开就清空，避免弹窗动画期间还看到上一次的笔迹和结果
+    const close = () => {
+        cancelDrawing();
+        onClose();
+    };
+
+    // 打开、关闭和卸载时都释放捕获，避免拖动状态残留到下一次会话。
     useEffect(() => {
-        if (open) {
-            drawingRef.current = null;
-            setStrokes([]);
-            setDrawing(null);
-            setHits(null);
-        }
-    }, [open]);
+        cancelDrawing();
+        setStrokes([]);
+        setHits(null);
+        return cancelDrawing;
+    }, [open, cancelDrawing]);
 
     const finish = (all: Vec2[][]) => {
-        const inkPoints = all.reduce((sum, stroke) => sum + stroke.length, 0);
-        if (inkPoints < 6 || index === null) {
+        if (!all.some((stroke) => snapTo8(stroke).length > 1) || index === null) {
             setHits([]);
             return;
         }
@@ -128,14 +148,15 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
     return (
         <Modal
             open={open}
-            onCancel={onClose}
+            onCancel={close}
             footer={null}
-            width={760}
+            width="min(760px, calc(100vw - 24px))"
+            className="hw-modal"
             title="手写搜索"
-
+            styles={{ body: { maxHeight: '75dvh', overflowY: 'auto' } }}
         >
             <Text type="secondary" style={{ fontSize: 12 }}>
-                用鼠标/触控笔在这里写一个兴语字：每一笔都会吸附成横/竖/45° 直线，拐角请分成多笔画。
+                用手指、鼠标或触控笔在这里写一个兴语字：每一笔都会吸附成横/竖/45° 直线，拐角请分成多笔画。
             </Text>
 
             <svg
@@ -143,8 +164,15 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                 className="hw-pad"
                 width={SIZE}
                 height={SIZE}
+                viewBox={`0 0 ${SIZE} ${SIZE}`}
+                aria-label="手写字形画板"
                 style={{
                     display: 'block',
+                    width: '100%',
+                    maxWidth: SIZE,
+                    height: 'auto',
+                    aspectRatio: '1',
+                    boxSizing: 'border-box',
                     marginTop: 10,
                     background: '#0d0d10',
                     border: '1px solid #2b2b35',
@@ -153,7 +181,9 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                     cursor: 'crosshair',
                 }}
                 onPointerDown={(event) => {
+                    if (!open || !event.isPrimary || event.button !== 0 || activePointerRef.current !== null) return;
                     event.preventDefault();
+                    activePointerRef.current = event.pointerId;
                     event.currentTarget.setPointerCapture(event.pointerId);
                     document.body.classList.add('hw-drawing');
                     const first = [toLocal(event)];
@@ -161,30 +191,28 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                     setDrawing(first);
                 }}
                 onPointerMove={(event) => {
+                    if (event.pointerId !== activePointerRef.current) return;
                     const current = drawingRef.current;
                     if (current === null) return;
-                    const next = [...current, toLocal(event)];
+                    const next = [current[0], toLocal(event)];
                     drawingRef.current = next;
                     setDrawing(next);
                 }}
-                onPointerUp={() => {
-                    document.body.classList.remove('hw-drawing');
+                onPointerUp={(event) => {
+                    if (event.pointerId !== activePointerRef.current) return;
                     const current = drawingRef.current;
-                    drawingRef.current = null;
-                    setDrawing(null);
-                    if (current === null || current.length < 2) return;
-                    const next = [...strokes, current];
+                    const completed = current === null ? null : [current[0], toLocal(event)];
+                    cancelDrawing();
+                    if (completed === null || snapTo8(completed).length < 2) return;
+                    const next = [...strokes, completed];
                     setStrokes(next);
                     finish(next);
                 }}
-                onPointerCancel={() => {
-                    document.body.classList.remove('hw-drawing');
-                    drawingRef.current = null;
-                    setDrawing(null);
+                onPointerCancel={(event) => {
+                    if (event.pointerId === activePointerRef.current) cancelDrawing();
                 }}
-                onPointerLeave={() => {
-                    // 有 pointer capture 时一般不会触发；保险起见不在这里结束笔画，
-                    // 避免从下往上画时手滑出画板就断笔。
+                onLostPointerCapture={(event) => {
+                    if (event.pointerId === activePointerRef.current) cancelDrawing();
                 }}
             >
                 <path
@@ -205,9 +233,22 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                 />
             </svg>
 
-            <Space style={{ marginTop: 10 }}>
-                <Button icon={<SearchOutlined />} onClick={() => finish(strokes)}>
+            <Space wrap className="hw-actions" style={{ marginTop: 10 }}>
+                <Button icon={<SearchOutlined />} disabled={drawing !== null || index === null} onClick={() => finish(strokes)}>
                     搜索
+                </Button>
+                <Button
+                    disabled={strokes.length === 0 && drawing === null}
+                    onClick={() => {
+                        const wasDrawing = drawingRef.current !== null;
+                        cancelDrawing();
+                        const next = wasDrawing ? strokes : strokes.slice(0, -1);
+                        setStrokes(next);
+                        if (next.length === 0) setHits(null);
+                        else finish(next);
+                    }}
+                >
+                    撤销一笔
                 </Button>
                 <Button icon={<DeleteOutlined />} onClick={reset}>
                     清除
@@ -227,7 +268,7 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                             key={hit.word}
                             onClick={() => {
                                 onUse(hit.word);
-                                onClose();
+                                close();
                             }}
                         >
                             <WordGlyph word={hit.word} size={64} background="#0d0d10" />
