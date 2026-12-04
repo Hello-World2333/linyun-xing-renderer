@@ -193,6 +193,7 @@ export function readPayload(event: React.DragEvent): DropPayload {
  * ================================================================== */
 
 const SIZE = 176;
+const HEADER_H = 15;
 /** 归一化坐标 [-1.1,1.1] -> 像素。 */
 const toPx = (value: number, size: number): number => ((value + 1.1) / 2.2) * size;
 
@@ -248,6 +249,8 @@ interface NodeBoxProps {
     /** 父节点在画布上的绝对像素位置（子节点坐标要减掉它）。 */
     originX: number;
     originY: number;
+    /** 父节点内容框的顶部像素位置，用来给标题栏错位。 */
+    parentTop?: number | null;
     /** 只提供点选/拖放热区，不画字形和框（用于一元结构里已经被画进合成结果的那份）。 */
     overlay?: boolean;
     /** 这一格在纸面上的位置，拖动节点时要带上。 */
@@ -268,6 +271,7 @@ function NodeBox({
     depth,
     originX,
     originY,
+    parentTop = null,
     overlay = false,
     cellRef,
     draws,
@@ -280,6 +284,11 @@ function NodeBox({
     const contentHeight = Math.max(2, toPx(-box.minY, size) - absTop);
 
     const pad = 0;
+
+    // 函数框带一个「窗口标题栏」，点它就能选中 / 拖动这个函数。
+    // 父子框顶部重合时（比如 ud 里套 oi），标题栏按层级往上错开，避免叠在一起。
+    const sameTopAsParent = parentTop !== null && Math.abs(absTop - parentTop) < 1.5;
+    const headOffset = HEADER_H * (sameTopAsParent ? depth + 1 : 1);
     const frameLeft = absLeft - pad;
     const frameTop = absTop - pad;
     const left = frameLeft - originX;
@@ -287,9 +296,6 @@ function NodeBox({
     const width = contentWidth + pad * 2;
     const height = contentHeight + pad * 2;
     const selected = selectedPath !== null && pathKey(selectedPath) === key;
-    // 只显示一个中文标签：鼠标悬停的节点优先，其次是选中的节点。
-    // 这样中文永远不会同时压在多个字形上，也就不影响阅读。
-    const showLabel = hover || selected;
 
     const dropProps = {
         onDragOver: (event: React.DragEvent) => {
@@ -363,6 +369,7 @@ function NodeBox({
                                   depth={depth + 1}
                                   originX={frameLeft}
                                   originY={frameTop}
+                                  parentTop={absTop}
                                   overlay
                                   cellRef={cellRef}
                                   draws={draws}
@@ -387,6 +394,7 @@ function NodeBox({
                                   depth={depth + 1}
                                   originX={frameLeft}
                                   originY={frameTop}
+                                  parentTop={absTop}
                                   overlay
                                   cellRef={cellRef}
                                   draws={draws}
@@ -398,18 +406,31 @@ function NodeBox({
         );
     }
 
-    const shell = (className: string, children: React.ReactNode, extra?: React.ReactNode) => (
+    const shell = (
+        className: string,
+        children: React.ReactNode,
+        title?: string,
+        titleOffset = HEADER_H,
+    ) => (
         <div
             className={`nbox ${className} ${selected ? 'nbox-selected' : ''} ${
                 hover ? 'nbox-hover' : ''
-            }${pad > 0 ? ' nbox-padded' : ''}`}
+            }`}
             data-path={key === '' ? 'root' : key}
             style={{ left, top, width, height, zIndex: 2 + depth }}
             onClick={select}
             {...dropProps}
             {...dragProps}
         >
-            {extra}
+            {title !== undefined ? (
+                <div
+                    className={`nbox-head ${selected ? 'nbox-head-selected' : ''}`}
+                    style={{ top: -titleOffset }}
+                    title={title}
+                >
+                    {title}
+                </div>
+            ) : null}
             {children}
         </div>
     );
@@ -450,6 +471,7 @@ function NodeBox({
                         depth={depth + 1}
                         originX={frameLeft}
                         originY={frameTop}
+                        parentTop={absTop}
                         cellRef={cellRef}
                         draws={draws}
                     />
@@ -467,17 +489,14 @@ function NodeBox({
                         depth={depth + 1}
                         originX={frameLeft}
                         originY={frameTop}
+                        parentTop={absTop}
                         cellRef={cellRef}
                         draws={draws}
                     />
                 ) : null}
             </>,
-            showLabel ? (
-                <span className="nbox-label" style={{ left: 0, top: -18 }}>
-                    {BIN_LABELS[node.op]}
-                    {node.mod ? ` · ${node.mod}` : ''}
-                </span>
-            ) : null,
+            `${BIN_LABELS[node.op]}${node.mod ? ` · ${node.mod}` : ''}`,
+            headOffset,
         );
     }
 
@@ -510,11 +529,8 @@ function NodeBox({
                 />
             ) : null}
         </>,
-        showLabel ? (
-            <span className="nbox-label" style={{ left: 0, top: -18 }}>
-                {node.kind === 'exp' ? `指数 +${node.power}` : UN_LABELS[node.op]}
-            </span>
-        ) : null,
+        node.kind === 'exp' ? `指数 +${node.power}` : UN_LABELS[node.op],
+        headOffset,
     );
 }
 
