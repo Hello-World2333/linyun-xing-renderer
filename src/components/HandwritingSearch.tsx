@@ -10,85 +10,14 @@ const { Text } = Typography;
 
 const SIZE = 300;
 
-/** Ramer–Douglas–Peucker 简化，先把抖动去掉。 */
-function simplify(points: Vec2[], epsilon: number): Vec2[] {
-    if (points.length < 3) return points;
-    const [x0, y0] = points[0];
-    const [x1, y1] = points[points.length - 1];
-    const dx = x1 - x0;
-    const dy = y1 - y0;
-    const length = Math.hypot(dx, dy) || 1;
-
-    let maxDistance = 0;
-    let index = 0;
-    for (let i = 1; i < points.length - 1; i += 1) {
-        const distance =
-            Math.abs((points[i][0] - x0) * dy - (points[i][1] - y0) * dx) / length;
-        if (distance > maxDistance) {
-            maxDistance = distance;
-            index = i;
-        }
-    }
-
-    if (maxDistance <= epsilon) return [points[0], points[points.length - 1]];
-    const left = simplify(points.slice(0, index + 1), epsilon);
-    const right = simplify(points.slice(index), epsilon);
-    return [...left.slice(0, -1), ...right];
-}
-
-/** 把一笔折线吸附到 8 个方向（兴语的字都是横竖斜直线段）。 */
+/** 一笔就是一条直线段：方向吸附到 8 个方向，长度取投影。拐角请分成多笔。 */
 function snapTo8(stroke: Vec2[]): Vec2[] {
-    // 首尾几乎重合的一笔（画了个闭环）要从中点劈成两半再简化，
-    // 否则 RDP 会拿一条长度≈0 的弦去算距离，把整个形状压扁。
-    let simplified: Vec2[];
-    const [sx, sy] = stroke[0];
-    const [ex, ey] = stroke[stroke.length - 1];
-    if (Math.hypot(ex - sx, ey - sy) < 16 && stroke.length > 8) {
-        let far = 0;
-        let farDistance = -1;
-        stroke.forEach(([x, y], index) => {
-            const d = Math.hypot(x - sx, y - sy);
-            if (d > farDistance) {
-                farDistance = d;
-                far = index;
-            }
-        });
-        const firstHalf = simplify(stroke.slice(0, far + 1), 9);
-        const secondHalf = simplify(stroke.slice(far), 9);
-        simplified = [...firstHalf, ...secondHalf.slice(1)];
-    } else {
-        simplified = simplify(stroke, 9);
-    }
-    if (simplified.length < 2) return stroke;
-
-    const out: Vec2[] = [simplified[0]];
-    let [cx, cy] = simplified[0];
-
-    for (let i = 1; i < simplified.length; i += 1) {
-        const [x, y] = simplified[i];
-        const dx = x - cx;
-        const dy = y - cy;
-        if (Math.hypot(dx, dy) < 6) continue;
-
-        const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
-        const ux = Math.cos(angle);
-        const uy = Math.sin(angle);
-        const projected = dx * ux + dy * uy;
-
-        cx += ux * projected;
-        cy += uy * projected;
-        out.push([cx, cy]);
-    }
-
-    return out.length > 1 ? out : stroke;
-}
-
-/** 实时预览：从这一笔的起点直接吸到当前鼠标位置（8 个方向之一）。 */
-function liveSegment(start: Vec2, current: Vec2): Vec2[] {
-    const dx = current[0] - start[0];
-    const dy = current[1] - start[1];
-    const length = Math.hypot(dx, dy);
-    if (length < 2) return [start];
+    if (stroke.length < 2) return stroke;
+    const start = stroke[0];
+    const end = stroke[stroke.length - 1];
+    const dx = end[0] - start[0];
+    const dy = end[1] - start[1];
+    if (Math.hypot(dx, dy) < 4) return [start];
 
     const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
     const ux = Math.cos(angle);
@@ -97,6 +26,9 @@ function liveSegment(start: Vec2, current: Vec2): Vec2[] {
 
     return [start, [start[0] + ux * projected, start[1] + uy * projected]];
 }
+
+/** 实时预览和最终结果用同一套吸附，所见即所得。 */
+const liveSegment = (start: Vec2, current: Vec2): Vec2[] => snapTo8([start, current]);
 
 interface Hit {
     word: string;
@@ -115,6 +47,8 @@ interface Props {
 export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
     const [strokes, setStrokes] = useState<Vec2[][]>([]);
     const [drawing, setDrawing] = useState<Vec2[] | null>(null);
+    // pointerup 时 state 可能还没刷新，用 ref 存一份最新的当前笔画
+    const drawingRef = useRef<Vec2[] | null>(null);
     const [hits, setHits] = useState<Hit[] | null>(null);
     const svgRef = useRef<SVGSVGElement>(null);
 
@@ -125,6 +59,7 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
     };
 
     const reset = () => {
+        drawingRef.current = null;
         setStrokes([]);
         setDrawing(null);
         setHits(null);
@@ -133,6 +68,7 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
     // 一打开就清空，避免弹窗动画期间还看到上一次的笔迹和结果
     useEffect(() => {
         if (open) {
+            drawingRef.current = null;
             setStrokes([]);
             setDrawing(null);
             setHits(null);
@@ -199,7 +135,7 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
 
         >
             <Text type="secondary" style={{ fontSize: 12 }}>
-                用鼠标/触控笔在这里写一个兴语字，按形状相似度从 1419 个词里找最接近的。
+                用鼠标/触控笔在这里写一个兴语字：每一笔都会吸附成横/竖/45° 直线，拐角请分成多笔画。
             </Text>
 
             <svg
@@ -220,22 +156,30 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                     event.preventDefault();
                     event.currentTarget.setPointerCapture(event.pointerId);
                     document.body.classList.add('hw-drawing');
-                    setDrawing([toLocal(event)]);
+                    const first = [toLocal(event)];
+                    drawingRef.current = first;
+                    setDrawing(first);
                 }}
                 onPointerMove={(event) => {
-                    if (drawing === null) return;
-                    setDrawing([...drawing, toLocal(event)]);
+                    const current = drawingRef.current;
+                    if (current === null) return;
+                    const next = [...current, toLocal(event)];
+                    drawingRef.current = next;
+                    setDrawing(next);
                 }}
                 onPointerUp={() => {
                     document.body.classList.remove('hw-drawing');
-                    if (drawing === null) return;
-                    const next = [...strokes, drawing];
-                    setStrokes(next);
+                    const current = drawingRef.current;
+                    drawingRef.current = null;
                     setDrawing(null);
+                    if (current === null || current.length < 2) return;
+                    const next = [...strokes, current];
+                    setStrokes(next);
                     finish(next);
                 }}
                 onPointerCancel={() => {
                     document.body.classList.remove('hw-drawing');
+                    drawingRef.current = null;
                     setDrawing(null);
                 }}
                 onPointerLeave={() => {
