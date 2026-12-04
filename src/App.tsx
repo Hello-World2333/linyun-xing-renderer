@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Alert,
     App as AntApp,
@@ -18,7 +18,9 @@ import {
     CopyOutlined,
     DownloadOutlined,
     QuestionCircleOutlined,
+    RedoOutlined,
     ReloadOutlined,
+    UndoOutlined,
 } from '@ant-design/icons';
 import { dictionary, WORDS } from './data';
 import {
@@ -149,6 +151,12 @@ export default function App() {
     const [view, setView] = useState<'edit' | 'render'>('edit');
     const [dsl, setDsl] = useState(() => rowsToDsl(loadStoredRows() ?? initialRows()));
     const [saved, setSaved] = useState(false);
+    const historyRef = useRef<{ past: EditorNode[][][]; future: EditorNode[][][] }>({
+        past: [],
+        future: [],
+    });
+    const [canUndo, setCanUndo] = useState(false);
+    const [canRedo, setCanRedo] = useState(false);
     const [dslError, setDslError] = useState<DslError | null>(null);
     const [incomplete, setIncomplete] = useState(
         () => !(loadStoredRows() ?? initialRows()).every((row) => row.every(isCompleteCell)),
@@ -260,13 +268,92 @@ export default function App() {
     }, [index, selectedShape, selectedNode]);
 
     /* ---------- 网格操作 ---------- */
-    const commit = useCallback((next: EditorNode[][]) => {
+    const syncHistoryFlags = useCallback(() => {
+        setCanUndo(historyRef.current.past.length > 0);
+        setCanRedo(historyRef.current.future.length > 0);
+    }, []);
+
+    const lastPushRef = useRef<{ time: number; kind: 'dsl' | 'other' }>({ time: 0, kind: 'other' });
+
+    /**
+     * 把「改动前」的状态压进撤销栈。
+     * 连续在 DSL 里打字会合并成一步，按一次 Ctrl+Z 就能退掉一整段输入。
+     */
+    const pushHistory = useCallback(
+        (snapshot: EditorNode[][], kind: 'dsl' | 'other' = 'other') => {
+            const now = Date.now();
+            const merge =
+                kind === 'dsl' &&
+                lastPushRef.current.kind === 'dsl' &&
+                now - lastPushRef.current.time < 700;
+
+            if (!merge) {
+                const history = historyRef.current;
+                history.past.push(snapshot);
+                if (history.past.length > 80) history.past.shift();
+                history.future = [];
+            }
+            lastPushRef.current = { time: now, kind };
+            syncHistoryFlags();
+        },
+        [syncHistoryFlags],
+    );
+
+    /** 直接切换到某个快照（撤销/重做共用）。 */
+    const applySnapshot = useCallback((next: EditorNode[][]) => {
         setRows(next);
         setDslError(null);
         const complete = next.every((row) => row.every(isCompleteCell));
         setIncomplete(!complete);
         if (complete) setDsl(rowsToDsl(next));
     }, []);
+
+    const commit = useCallback(
+        (next: EditorNode[][]) => {
+            pushHistory(rows);
+            applySnapshot(next);
+        },
+        [rows, pushHistory, applySnapshot],
+    );
+
+    const undo = useCallback(() => {
+        const history = historyRef.current;
+        if (history.past.length === 0) return;
+        history.future.push(rows);
+        const previous = history.past.pop();
+        if (previous === undefined) return;
+        applySnapshot(previous);
+        syncHistoryFlags();
+    }, [rows, applySnapshot, syncHistoryFlags]);
+
+    const redo = useCallback(() => {
+        const history = historyRef.current;
+        if (history.future.length === 0) return;
+        history.past.push(rows);
+        const next = history.future.pop();
+        if (next === undefined) return;
+        applySnapshot(next);
+        syncHistoryFlags();
+    }, [rows, applySnapshot, syncHistoryFlags]);
+
+    // Ctrl/Cmd+Z 撤销，Ctrl/Cmd+Shift+Z 或 Ctrl+Y 重做
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            const modifier = event.ctrlKey || event.metaKey;
+            if (!modifier) return;
+            const key = event.key.toLowerCase();
+            if (key === 'z') {
+                event.preventDefault();
+                if (event.shiftKey) redo();
+                else undo();
+            } else if (key === 'y') {
+                event.preventDefault();
+                redo();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [undo, redo]);
 
     const updateCell = useCallback(
         (row: number, col: number, update: (node: EditorNode) => EditorNode) => {
@@ -651,6 +738,7 @@ export default function App() {
         setDsl(value);
         try {
             const next = rowsFromDsl(value);
+            pushHistory(rows, 'dsl');
             setRows(next);
             setDslError(null);
             if (
@@ -663,7 +751,7 @@ export default function App() {
         } catch (error) {
             setDslError(error instanceof DslError ? error : new DslError(String(error)));
         }
-    }, [selection]);
+    }, [rows, pushHistory, selection]);
 
     const dslErrorInfo = useMemo(() => {
         if (dslError === null) return null;
@@ -801,6 +889,7 @@ export default function App() {
                                 icon={<ReloadOutlined />}
                                 onClick={() => {
                                     window.localStorage.removeItem(STORAGE_KEY);
+                                    pushHistory(rows);
                                     const fresh = initialRows();
                                     setRows(fresh);
                                     setDsl(rowsToDsl(fresh));
@@ -834,6 +923,24 @@ export default function App() {
                                             </Text>
                                         </span>
                                         <Space>
+                                            <Button
+                                                size="small"
+                                                icon={<UndoOutlined />}
+                                                disabled={!canUndo}
+                                                onClick={undo}
+                                                title="撤销（Ctrl+Z）"
+                                            >
+                                                撤销
+                                            </Button>
+                                            <Button
+                                                size="small"
+                                                icon={<RedoOutlined />}
+                                                disabled={!canRedo}
+                                                onClick={redo}
+                                                title="重做（Ctrl+Shift+Z）"
+                                            >
+                                                重做
+                                            </Button>
                                             <Button size="small" icon={<CopyOutlined />} onClick={copyDsl}>
                                                 复制 DSL
                                             </Button>
