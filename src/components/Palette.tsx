@@ -7,6 +7,7 @@ import { WordGlyph } from './Glyph';
 interface Props {
     recent: string[];
     onSelect: (word: string) => void;
+    onUse: (word: string) => void;
 }
 
 const { Text } = Typography;
@@ -23,7 +24,7 @@ function matches(entry: WordEntry, query: string): boolean {
     );
 }
 
-export function Palette({ recent, onSelect }: Props) {
+export function Palette({ recent, onSelect, onUse }: Props) {
     const [query, setQuery] = useState('');
     const [tab, setTab] = useState<'base' | 'all'>('base');
 
@@ -79,6 +80,7 @@ export function Palette({ recent, onSelect }: Props) {
                                 key={entry.word}
                                 className="recent-chip"
                                 onClick={() => onSelect(entry.word)}
+                            onDoubleClick={() => onUse(entry.word)}
                                 title={`${entry.zh}（${entry.word}）`}
                             >
                                 <WordGlyph word={entry.word} size={22} />
@@ -107,6 +109,7 @@ export function Palette({ recent, onSelect }: Props) {
                                 event.dataTransfer.effectAllowed = 'copy';
                             }}
                             onClick={() => onSelect(entry.word)}
+                            onDoubleClick={() => onUse(entry.word)}
                             title={`${entry.zh}（${entry.word}）\n${entry.gloss}`}
                         >
                             <WordGlyph word={entry.word} size={34} />

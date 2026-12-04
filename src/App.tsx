@@ -278,7 +278,7 @@ export default function App() {
 
                     <main className="app-grid">
                         <section className="col col-left">
-                            <Palette recent={recent} onSelect={handlePaletteSelect} />
+                            <Palette recent={recent} onSelect={handlePaletteSelect} onUse={useWord} />
                         </section>
 
                         <section className="col col-center">
