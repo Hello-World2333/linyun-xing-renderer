@@ -732,6 +732,7 @@ interface GridEditorProps {
     onCopyNode: (row: number, col: number, path: number[]) => void;
     onMoveCellTo: (from: { row: number; col: number }, row: number, index: number) => void;
     onBlankDrop: (payload: DropPayload) => void;
+    onInsertRow: (index: number, payload?: DropPayload) => void;
 }
 
 export function GridEditor({
@@ -749,6 +750,7 @@ export function GridEditor({
     onMoveCellTo,
     onBlankDrop,
     onCopyNode,
+    onInsertRow,
 }: GridEditorProps) {
     const [hoverCell, setHoverCell] = useState<string | null>(null);
     const [hoverZone, setHoverZone] = useState<string | null>(null);
@@ -818,7 +820,27 @@ export function GridEditor({
                 }}
             >
             {rows.map((row, rowIndex) => (
-                <div className="grid-row" key={rowIndex}>
+                <div key={rowIndex}>
+                    <div
+                        className={`insert-row-zone ${hoverZone === `row:${rowIndex}` ? 'insert-active' : ''}`}
+                        title="点一下插入空行 / 拖东西来新建一行"
+                        onDragOver={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setHoverZone(`row:${rowIndex}`);
+                        }}
+                        onDragLeave={() => setHoverZone(null)}
+                        onDrop={(event) =>
+                            acceptDrop(event, (payload) => {
+                                setHoverZone(null);
+                                onInsertRow(rowIndex, payload);
+                            })
+                        }
+                        onClick={() => onInsertRow(rowIndex)}
+                    >
+                        <span className="insert-row-line" />
+                    </div>
+                <div className="grid-row">
                     {row.map((cell, colIndex) => {
                         const key = `${rowIndex}-${colIndex}`;
                         const isSelected = selection?.row === rowIndex && selection?.col === colIndex;
@@ -937,7 +959,27 @@ export function GridEditor({
                         ＋
                     </div>
                 </div>
+                </div>
             ))}
+
+            <div
+                className={`insert-row-zone insert-row-tail ${hoverZone === `row:${rows.length}` ? 'insert-active' : ''}`}
+                title="点一下在末尾加一个空行"
+                onDragOver={(event) => {
+                    event.preventDefault();
+                    setHoverZone(`row:${rows.length}`);
+                }}
+                onDragLeave={() => setHoverZone(null)}
+                onDrop={(event) =>
+                    acceptDrop(event, (payload) => {
+                        setHoverZone(null);
+                        onInsertRow(rows.length, payload);
+                    })
+                }
+                onClick={() => onInsertRow(rows.length)}
+            >
+                <span className="insert-row-line" />
+            </div>
 
             <div
                 className="grid-add-row"
@@ -970,10 +1012,16 @@ interface RenderViewProps {
 
 /** 渲染视图：只显示最终效果，等比、无编辑痕迹。 */
 export function RenderView({ rows, fg, bg, size = 148, highlight, onPick }: RenderViewProps) {
+    // 游戏里横向步进 1.0（字挨着字），纵向步进 1.5（行间留半个格）
+    const lineGap = Math.round(size * 0.5);
     return (
-        <div className="render-view" style={{ background: bg }}>
+        <div className="render-view" style={{ background: bg, gap: lineGap }}>
             {rows.map((row, rowIndex) => (
-                <div className="render-row" key={rowIndex}>
+                <div
+                    className="render-row"
+                    key={rowIndex}
+                    style={{ gap: 0, minHeight: row.length === 0 ? size : undefined }}
+                >
                     {row.map((cell, colIndex) => {
                         const layout = layoutCell(cell, dictionary);
                         const selected =

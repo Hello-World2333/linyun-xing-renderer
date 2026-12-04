@@ -7,22 +7,23 @@ import { WordGlyph } from './Glyph';
 
 interface Props {
     recent: string[];
+    notes: Record<string, string>;
     onSelect: (word: string) => void;
     onUse: (word: string) => void;
 }
 
 const { Text } = Typography;
 
-export function Palette({ recent, onSelect, onUse }: Props) {
+export function Palette({ recent, notes, onSelect, onUse }: Props) {
     const [query, setQuery] = useState('');
     const [tab, setTab] = useState<'base' | 'all'>('base');
 
     const list = useMemo(() => {
         const source = tab === 'base' ? BASE_WORDS : WORDS;
-        return searchWords(query, source)
+        return searchWords(query, source, notes)
             .slice(0, 200)
             .map((hit) => hit.entry);
-    }, [tab, query]);
+    }, [tab, query, notes]);
 
     const recentEntries = useMemo(
         () =>

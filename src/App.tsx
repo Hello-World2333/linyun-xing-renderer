@@ -6,6 +6,7 @@ import {
     ConfigProvider,
     Input,
     InputNumber,
+    Popconfirm,
     Segmented,
     Select,
     Space,
@@ -15,8 +16,10 @@ import {
     theme,
 } from 'antd';
 import {
+    ClearOutlined,
     CopyOutlined,
     DeleteOutlined,
+    EditOutlined,
     DownloadOutlined,
     QuestionCircleOutlined,
     RedoOutlined,
@@ -54,16 +57,18 @@ import {
     type DropPayload,
     type NodeRef,
 } from './components/GridEditor';
-import { DictionaryPanel, HelpDrawer, WordDrawer, type MatchResult } from './components/Dictionary';
+import { DictionaryPanel, HelpModal, WordDrawer, type MatchResult } from './components/Dictionary';
+import { HandwritingSearch } from './components/HandwritingSearch';
 import { MODIFIER_LABELS } from './components/labels';
 
 const { Text } = Typography;
 
-const DEFAULT_DSL = 'ud(oi(head loop tiny) think)';
+const DEFAULT_DSL = '|';
 
 /** 本地自动保存的键；改了数据结构就换版本号。 */
 const STORAGE_KEY = 'linyun-xing-renderer.grid.v1';
 const CLIP_KEY = 'linyun-xing-renderer.clip.v1';
+const NOTES_KEY = 'linyun-xing-renderer.notes.v1';
 /** 剪切板最多放这么多条。 */
 const CLIP_LIMIT = 24;
 
@@ -100,6 +105,30 @@ function loadClip(): EditorNode[] {
         return parsed as EditorNode[];
     } catch {
         return [];
+    }
+}
+
+function loadNotes(): Record<string, string> {
+    try {
+        const raw = window.localStorage.getItem(NOTES_KEY);
+        if (raw === null) return {};
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed === null || typeof parsed !== 'object') return {};
+        const notes: Record<string, string> = {};
+        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+            if (typeof value === 'string' && value !== '') notes[key] = value;
+        }
+        return notes;
+    } catch {
+        return {};
+    }
+}
+
+function saveNotes(notes: Record<string, string>): void {
+    try {
+        window.localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+    } catch {
+        /* 忽略 */
     }
 }
 
@@ -200,6 +229,8 @@ export default function App() {
     const [dsl, setDsl] = useState(() => rowsToDsl(loadStoredRows() ?? initialRows()));
     const [saved, setSaved] = useState(false);
     const [clip, setClip] = useState<EditorNode[]>(() => loadClip());
+    const [notes, setNotes] = useState<Record<string, string>>(() => loadNotes());
+    const [hwOpen, setHwOpen] = useState(false);
     const historyRef = useRef<{ past: Snapshot[]; future: Snapshot[] }>({
         past: [],
         future: [],
@@ -230,6 +261,10 @@ export default function App() {
     useEffect(() => {
         saveClip(clip);
     }, [clip]);
+
+    useEffect(() => {
+        saveNotes(notes);
+    }, [notes]);
 
     /* ---------- 字形索引 ---------- */
     useEffect(() => {
@@ -319,6 +354,54 @@ export default function App() {
 
         return { exact, structural, similar };
     }, [index, selectedShape, selectedNode]);
+
+    /* ---------- 本地备注 ---------- */
+
+    /** 选中格对应的备注键：能对上字典词就用词名，否则用它的 DSL 写法。 */
+    const selectedNoteKey = useMemo(() => {
+        if (selectedNode === null) return null;
+        const exact = match?.exact[0];
+        if (exact !== undefined) return exact.word;
+        if (selectedNode.kind === 'word') return selectedNode.word;
+        return nodeToDsl(selectedNode);
+    }, [selectedNode, match]);
+
+    const saveNote = useCallback((key: string, text: string) => {
+        setNotes((current) => {
+            const next = { ...current };
+            if (text === '') delete next[key];
+            else next[key] = text;
+            return next;
+        });
+    }, []);
+
+    const exportNotes = useCallback(() => {
+        const payload = { version: 1, exportedAt: new Date().toISOString(), notes };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'xing-notes.json';
+        link.click();
+        URL.revokeObjectURL(url);
+    }, [notes]);
+
+    const importNotes = useCallback((file: File) => {
+        void file.text().then((text) => {
+            try {
+                const data = JSON.parse(text) as { notes?: Record<string, unknown> };
+                const incoming = data.notes ?? (data as Record<string, unknown>);
+                const merged: Record<string, string> = {};
+                for (const [key, value] of Object.entries(incoming)) {
+                    if (typeof value === 'string' && value !== '') merged[key] = value;
+                }
+                if (Object.keys(merged).length === 0) return;
+                setNotes((current) => ({ ...current, ...merged }));
+            } catch {
+                /* 不是合法 JSON 就忽略 */
+            }
+        });
+    }, []);
 
     /* ---------- 网格操作 ---------- */
     const syncHistoryFlags = useCallback(() => {
@@ -472,8 +555,11 @@ export default function App() {
         (from: NodeRef, row: number, col: number, path: number[]) => {
             // 从剪切板拖出来的东西：直接复制一份放到目标位置，书写板其他格子不动
             if (from.from === 'clip') {
-                const node = clip[from.col];
-                if (node === undefined) return;
+                const root = clip[from.col];
+                if (root === undefined) return;
+                // 拖的是剪切板里的某个参数，就只取那个参数
+                const node = nodeAtPath(root, from.path);
+                if (node === null) return;
                 const grid = rows.map((line) => [...line]);
                 if (grid[row]?.[col] === undefined) return;
                 grid[row][col] = updateAt(grid[row][col], path, () => cloneNode(node));
@@ -494,6 +580,25 @@ export default function App() {
                 if (path.length >= from.path.length && from.path.every((value, i) => path[i] === value)) {
                     return;
                 }
+                // 同一个格子里拖参数：目标已经填了东西就交换，空着就搬过去
+                if (from.path.length === 0) return;
+                const targetNode = nodeAtPath(srcCell, path);
+                if (targetNode !== null && !(targetNode.kind === 'empty')) {
+                    const swapped = updateAt(srcCell, from.path, () => targetNode);
+                    const updatedCell = updateAt(swapped, path, () => source);
+                    const grid = rows.map((line) => [...line]);
+                    grid[row][col] = updatedCell;
+                    commit(grid);
+                    setSelection({ row, col, path });
+                    return;
+                }
+                const clearedCell = updateAt(srcCell, from.path, () => ({ kind: 'empty' }));
+                const updatedCell = updateAt(clearedCell, path, () => source);
+                const grid = rows.map((line) => [...line]);
+                grid[row][col] = updatedCell;
+                commit(grid);
+                setSelection({ row, col, path });
+                return;
             }
 
             const cleared = updateAt(srcCell, from.path, () => ({ kind: 'empty' }));
@@ -616,8 +721,10 @@ export default function App() {
         (row: number, payload?: DropPayload) => {
             if (payload !== undefined && isEmptyPayload(payload)) return;
             if (payload?.node !== undefined && payload.node.from === 'clip') {
-                const node = clip[payload.node.col];
-                if (node === undefined) return;
+                const root = clip[payload.node.col];
+                if (root === undefined) return;
+                const node = nodeAtPath(root, payload.node.path);
+                if (node === null) return;
                 const grid = rows.map((line) => [...line]);
                 const targetRow = Math.max(0, Math.min(row, grid.length - 1));
                 grid[targetRow].push(cloneNode(node));
@@ -654,12 +761,64 @@ export default function App() {
         [rows, commit, takeNode, handleMoveCellTo, clip],
     );
 
+    /** 在指定行的上面插入一行（可以带内容）。 */
+    const handleInsertRow = useCallback(
+        (index: number, payload?: DropPayload) => {
+            let cell: EditorNode = { kind: 'empty' };
+            if (payload !== undefined && !isEmptyPayload(payload)) {
+                if (payload.node !== undefined) {
+                    if (payload.node.from === 'clip') {
+                        const root = clip[payload.node.col];
+                        const node = root === undefined ? null : nodeAtPath(root, payload.node.path);
+                        if (node === null) return;
+                        cell = cloneNode(node);
+                    } else {
+                        const taken = takeNode(payload.node);
+                        if (taken === null) return;
+                        taken.grid.splice(
+                            Math.max(0, Math.min(index, taken.grid.length)),
+                            0,
+                            [taken.node],
+                        );
+                        commit(taken.grid);
+                        setSelection({ row: Math.min(index, taken.grid.length - 1), col: 0, path: [] });
+                        return;
+                    }
+                } else if (payload.cell !== undefined) {
+                    const moving = rows[payload.cell.row]?.[payload.cell.col];
+                    if (moving === undefined) return;
+                    const grid = rows.map((line) => [...line]);
+                    grid[payload.cell.row].splice(payload.cell.col, 1);
+                    if (grid[payload.cell.row].length === 0 && grid.length > 1) {
+                        grid.splice(payload.cell.row, 1);
+                    }
+                    grid.splice(Math.max(0, Math.min(index, grid.length)), 0, [moving]);
+                    commit(grid);
+                    setSelection({ row: Math.min(index, grid.length - 1), col: 0, path: [] });
+                    return;
+                } else if (payload.word !== undefined && dictionary.get(payload.word) !== undefined) {
+                    cell = { kind: 'word', word: payload.word };
+                } else if (payload.fn !== undefined) {
+                    cell = wrapWith({ kind: 'empty' }, payload.fn);
+                }
+            }
+
+            const grid = rows.map((line) => [...line]);
+            grid.splice(Math.max(0, Math.min(index, grid.length)), 0, [cell]);
+            commit(grid);
+            setSelection({ row: Math.min(index, grid.length - 1), col: 0, path: [] });
+        },
+        [rows, clip, commit, takeNode],
+    );
+
     const handleAddRow = useCallback(
         (payload?: DropPayload) => {
             if (payload !== undefined && isEmptyPayload(payload)) return;
             if (payload?.node !== undefined && payload.node.from === 'clip') {
-                const node = clip[payload.node.col];
-                if (node === undefined) return;
+                const root = clip[payload.node.col];
+                if (root === undefined) return;
+                const node = nodeAtPath(root, payload.node.path);
+                if (node === null) return;
                 const grid = rows.map((line) => [...line]);
                 grid.push([cloneNode(node)]);
                 commit(grid);
@@ -728,8 +887,10 @@ export default function App() {
             if (isEmptyPayload(payload)) return;
             let cell: EditorNode = { kind: 'empty' };
             if (payload.node !== undefined && payload.node.from === 'clip') {
-                const node = clip[payload.node.col];
-                if (node === undefined) return;
+                const root = clip[payload.node.col];
+                if (root === undefined) return;
+                const node = nodeAtPath(root, payload.node.path);
+                if (node === null) return;
                 const grid = rows.map((line) => [...line]);
                 const targetRow = Math.max(0, Math.min(row, grid.length - 1));
                 const at = Math.max(0, Math.min(index, grid[targetRow].length));
@@ -1004,6 +1165,8 @@ export default function App() {
             const svg = sentenceToSvg(shapes, {
                 cell: 256,
                 padding: 40,
+                // 和游戏一致：行距 1.5 倍
+                lineSpacing: 1.5,
                 stroke: palette.fg,
                 background: palette.bg,
             });
@@ -1090,6 +1253,9 @@ export default function App() {
                                     { label: '渲染', value: 'render' },
                                 ]}
                             />
+                            <Button icon={<EditOutlined />} onClick={() => setHwOpen(true)}>
+                                手写搜索
+                            </Button>
                             <Tooltip title="支持哪些写法？">
                                 <Button
                                     icon={<QuestionCircleOutlined />}
@@ -1113,6 +1279,22 @@ export default function App() {
                             >
                                 重置
                             </Button>
+                            <Popconfirm
+                                title="清空书写板？"
+                                okText="清空"
+                                cancelText="取消"
+                                onConfirm={() => {
+                                    const fresh: EditorNode[][] = [[{ kind: 'empty' }]];
+                                    pushHistory({ rows, clip });
+                                    setRows(fresh);
+                                    setDsl(rowsToDsl(fresh));
+                                    setSelection({ row: 0, col: 0, path: [] });
+                                    setDslError(null);
+                                    setIncomplete(false);
+                                }}
+                            >
+                                <Button icon={<ClearOutlined />}>清空书写板</Button>
+                            </Popconfirm>
                             <Button icon={<ReloadOutlined />} onClick={randomWord}>
                                 随机一字
                             </Button>
@@ -1121,7 +1303,12 @@ export default function App() {
 
                     <main className="app-grid">
                         <section className="col col-left">
-                            <Palette recent={recent} onSelect={setDrawerWord} onUse={useWord} />
+                            <Palette
+                                recent={recent}
+                                notes={notes}
+                                onSelect={setDrawerWord}
+                                onUse={useWord}
+                            />
                         </section>
 
                         <section className="col col-center">
@@ -1202,6 +1389,7 @@ export default function App() {
                                         onInsertCell={handleInsertCell}
                                         onMoveCellTo={handleMoveCellTo}
                                         onBlankDrop={handleBlankDrop}
+                                        onInsertRow={handleInsertRow}
                                         onCopyNode={(row, col, path) => {
                                             const cell = rows[row]?.[col];
                                             if (cell === undefined) return;
@@ -1338,13 +1526,20 @@ export default function App() {
                                         <Text type="secondary" style={{ fontSize: 12 }}>
                                             拖出来是复制；从书写板拖过来是移动
                                         </Text>
-                                        <Button
-                                            size="small"
-                                            disabled={clip.length === 0}
-                                            onClick={() => setClipWithHistory([])}
+                                        <Popconfirm
+                                            title="清空剪切板？"
+                                            okText="清空"
+                                            cancelText="取消"
+                                            onConfirm={() => setClipWithHistory([])}
                                         >
-                                            清空
-                                        </Button>
+                                            <Button
+                                                size="small"
+                                                disabled={clip.length === 0}
+                                                icon={<ClearOutlined />}
+                                            >
+                                                清空剪切板
+                                            </Button>
+                                        </Popconfirm>
                                     </Space>
                                 </div>
                                 <div
@@ -1479,6 +1674,11 @@ export default function App() {
                             <DictionaryPanel
                                 match={match}
                                 ready={index !== null}
+                                notes={notes}
+                                noteKey={selectedNoteKey}
+                                onSaveNote={saveNote}
+                                onExportNotes={exportNotes}
+                                onImportNotes={importNotes}
                                 selected={
                                     selection === null
                                         ? '未选中'
@@ -1511,7 +1711,13 @@ export default function App() {
                         }}
                         onOpen={setDrawerWord}
                     />
-                    <HelpDrawer open={helpOpen} onClose={() => setHelpOpen(false)} />
+                    <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+                    <HandwritingSearch
+                        open={hwOpen}
+                        onClose={() => setHwOpen(false)}
+                        index={index}
+                        onUse={useWord}
+                    />
                 </div>
             </AntApp>
         </ConfigProvider>

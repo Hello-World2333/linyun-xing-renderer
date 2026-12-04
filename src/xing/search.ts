@@ -44,8 +44,12 @@ export interface SearchHit {
 const byWord = (a: SearchHit, b: SearchHit): number =>
     a.entry.word.length - b.entry.word.length || a.entry.word.localeCompare(b.entry.word);
 
-/** 按相关度排序的搜索（空查询时按字母序）。 */
-export function searchWords(query: string, entries: WordEntry[]): SearchHit[] {
+/** 按相关度排序的搜索（空查询时按字母序）。notes 是用户自己写的本地注释，也会参与匹配。 */
+export function searchWords(
+    query: string,
+    entries: WordEntry[],
+    notes: Record<string, string> = {},
+): SearchHit[] {
     const q = query.trim();
 
     if (q === '') {
@@ -58,6 +62,12 @@ export function searchWords(query: string, entries: WordEntry[]): SearchHit[] {
         for (const field of FIELDS) {
             const text = String(entry[field.key] ?? '');
             const score = fieldScore(text, q) * field.weight;
+            if (score > best) best = score;
+        }
+        // 本地注释：搜到时给较高的权重，方便按自己的说法找字
+        const note = notes[entry.word];
+        if (note !== undefined && note !== '') {
+            const score = fieldScore(note, q) * 6.5;
             if (score > best) best = score;
         }
         if (entry.word.toLowerCase() === q.toLowerCase()) best += 12;

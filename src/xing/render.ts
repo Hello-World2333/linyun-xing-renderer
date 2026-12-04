@@ -50,6 +50,8 @@ export interface SentenceOptions {
     cell?: number;
     /** 外边距（px）。 */
     padding?: number;
+    /** 行距倍数：游戏里横向步进 1.0、纵向步进 1.5。 */
+    lineSpacing?: number;
     stroke?: string;
     background?: string;
     strokeWidth?: number;
@@ -58,17 +60,20 @@ export interface SentenceOptions {
 /**
  * 把整句（每格一个已归一化的字形）拼成一张 SVG。
  * 字形坐标在 [-1.1,1.1] 的格子单元里，所以每格用 translate + scale(cell/2.2) 摆放。
+ * 行距按游戏本体：纵向步进是横向的 1.5 倍，所以行与行之间留 0.5 个格子的空白。
  */
 export function sentenceToSvg(rows: Shape[][], options: SentenceOptions = {}): string {
     const cell = options.cell ?? 256;
     const padding = options.padding ?? 24;
+    const lineSpacing = options.lineSpacing ?? 1.5;
     const stroke = options.stroke ?? '#FFE6B3';
     const background = options.background ?? '#000000';
     const strokeWidth = options.strokeWidth ?? 0.086;
 
     const columns = Math.max(1, ...rows.map((row) => row.length));
     const width = padding * 2 + columns * cell;
-    const height = padding * 2 + rows.length * cell;
+    const rowStep = cell * lineSpacing;
+    const height = padding * 2 + (rows.length - 1) * rowStep + cell;
     const scale = cell / 2.2;
 
     const parts: string[] = [];
@@ -76,7 +81,7 @@ export function sentenceToSvg(rows: Shape[][], options: SentenceOptions = {}): s
         row.forEach((shape, columnIndex) => {
             if (shape.length === 0) return;
             const x = padding + columnIndex * cell + cell / 2;
-            const y = padding + rowIndex * cell + cell / 2;
+            const y = padding + rowIndex * rowStep + cell / 2;
             parts.push(
                 `<g transform="translate(${round(x)} ${round(y)}) scale(${round(scale)})">` +
                     `<path d="${shapeToPath(shape)}" fill="none" stroke="${stroke}" ` +

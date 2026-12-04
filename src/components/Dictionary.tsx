@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
     Alert,
     Button,
@@ -6,18 +6,20 @@ import {
     Empty,
     Input,
     List,
+    Modal,
     Progress,
     Space,
     Table,
     Tag,
     Typography,
 } from 'antd';
+import { EditOutlined } from '@ant-design/icons';
 import { dictionary, WORDS } from '../data';
 import { searchWords } from '../xing/search';
 import type { WordEntry } from '../xing/dictionary';
 import { WordGlyph } from './Glyph';
 
-const { Text, Paragraph } = Typography;
+const { Text, Paragraph, Title } = Typography;
 
 export interface MatchResult {
     exact: WordEntry[];
@@ -29,11 +31,13 @@ export interface MatchResult {
 function EntryCard({
     entry,
     score,
+    note,
     onOpen,
     onUse,
 }: {
     entry: WordEntry;
     score?: number;
+    note?: string;
     onOpen: (word: string) => void;
     onUse: (word: string) => void;
 }) {
@@ -44,6 +48,11 @@ function EntryCard({
             </div>
             <div className="entry-card-zh">{entry.zh}</div>
             <div className="entry-card-en">{entry.word}</div>
+            {note !== undefined && note !== '' ? (
+                <div className="entry-card-note" title={note}>
+                    ✎ {note}
+                </div>
+            ) : null}
             {score !== undefined ? (
                 <div className="entry-card-score">
                     <Progress
@@ -73,18 +82,40 @@ interface PanelProps {
     match: MatchResult | null;
     ready: boolean;
     selected: string;
+    notes: Record<string, string>;
+    /** 当前选中格对应的备注键（没有就 null）。 */
+    noteKey: string | null;
+    onSaveNote: (key: string, text: string) => void;
+    onExportNotes: () => void;
+    onImportNotes: (file: File) => void;
     onOpen: (word: string) => void;
     onUse: (word: string) => void;
 }
 
-export function DictionaryPanel({ match, ready, selected, onOpen, onUse }: PanelProps) {
+export function DictionaryPanel({
+    match,
+    ready,
+    selected,
+    notes,
+    noteKey,
+    onSaveNote,
+    onExportNotes,
+    onImportNotes,
+    onOpen,
+    onUse,
+}: PanelProps) {
     const [query, setQuery] = useState('');
+    const [noteDraft, setNoteDraft] = useState('');
+
+    useEffect(() => {
+        setNoteDraft(noteKey === null ? '' : (notes[noteKey] ?? ''));
+    }, [noteKey, notes]);
 
     const results =
         query.trim() === ''
             ? []
-            : searchWords(query, WORDS)
-                  .slice(0, 60)
+            : searchWords(query, WORDS, notes)
+                  .slice(0, 40)
                   .map((hit) => hit.entry);
 
     const exact = match?.exact[0];
@@ -116,6 +147,9 @@ export function DictionaryPanel({ match, ready, selected, onOpen, onUse }: Panel
                         <WordGlyph word={exact.word} size={116} background="#0d0d10" />
                         <div className="exact-title">{exact.zh}</div>
                         <div className="exact-gloss">{exact.gloss}</div>
+                        {notes[exact.word] !== undefined && notes[exact.word] !== '' ? (
+                            <div className="exact-note">✎ {notes[exact.word]}</div>
+                        ) : null}
                         <Space size={6}>
                             <Button size="small" type="primary" onClick={() => onUse(exact.word)}>
                                 用这个字
@@ -145,6 +179,7 @@ export function DictionaryPanel({ match, ready, selected, onOpen, onUse }: Panel
                                         key={item.entry.word}
                                         entry={item.entry}
                                         score={item.score}
+                                        note={notes[item.entry.word]}
                                         onOpen={onOpen}
                                         onUse={onUse}
                                     />
@@ -155,9 +190,52 @@ export function DictionaryPanel({ match, ready, selected, onOpen, onUse }: Panel
                 )}
             </div>
 
+            <div className="note-box">
+                <div className="note-head">
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                        <EditOutlined /> 本地备注{noteKey === null ? '' : ` · ${noteKey}`}
+                    </Text>
+                    <Space size={4}>
+                        <Button size="small" type="text" onClick={onExportNotes}>
+                            导出
+                        </Button>
+                        <label className="note-import">
+                            <input
+                                type="file"
+                                accept="application/json"
+                                style={{ display: 'none' }}
+                                onChange={(event) => {
+                                    const file = event.target.files?.[0];
+                                    if (file !== undefined) onImportNotes(file);
+                                    event.target.value = '';
+                                }}
+                            />
+                            <Button size="small" type="text" onClick={(event) => event.stopPropagation()}>
+                                导入
+                            </Button>
+                        </label>
+                    </Space>
+                </div>
+                <Input.TextArea
+                    value={noteDraft}
+                    onChange={(event) => setNoteDraft(event.target.value)}
+                    onBlur={() => {
+                        if (noteKey !== null) onSaveNote(noteKey, noteDraft.trim());
+                    }}
+                    placeholder={
+                        noteKey === null
+                            ? '先选中一格写好的字，就能给它加备注'
+                            : '记下自己的叫法、用法……备注只存在本机，并会参与搜索'
+                    }
+                    autoSize={{ minRows: 1, maxRows: 3 }}
+                    disabled={noteKey === null}
+                    style={{ marginTop: 6 }}
+                />
+            </div>
+
             <Input
                 allowClear
-                placeholder="搜索：中文 / 英文键名 / 释义"
+                placeholder="搜索：中文 / 英文键名 / 释义 / 备注"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 style={{ marginTop: 10 }}
@@ -177,7 +255,13 @@ export function DictionaryPanel({ match, ready, selected, onOpen, onUse }: Panel
                         </Text>
                         <div className="entry-grid">
                             {results.map((entry) => (
-                                <EntryCard key={entry.word} entry={entry} onOpen={onOpen} onUse={onUse} />
+                                <EntryCard
+                                    key={entry.word}
+                                    entry={entry}
+                                    note={notes[entry.word]}
+                                    onOpen={onOpen}
+                                    onUse={onUse}
+                                />
                             ))}
                         </div>
                     </>
@@ -279,8 +363,6 @@ const DSL_ROWS = [
     ['shrink(a)', '缩小'],
     ['flr/fud/fb(a)', '左右镜像 / 上下镜像 / 旋转 180°'],
     ['exp(a +3)', '指数：在 a 上方加三条横线'],
-    ['line()', '换行（整句排版时用）'],
-    ['|', '空一格'],
 ];
 
 const MOD_ROWS = [
@@ -288,14 +370,48 @@ const MOD_ROWS = [
     ['oi 等内嵌', 'more 内层更大、less 内层更小、tiny 内层最小'],
 ];
 
-export function HelpDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+const SYNTAX_ROWS = [
+    ['空格 = 分隔参数', 'lr(a b) 是两个参数；lr(a,b) 会报错——逗号不被接受。'],
+    ['词 = 数据', '数据是字典里的词（1、love、head、hand……），直接写名字就是它本身。'],
+    ['函数 = 结构', '函数名后面跟括号，括号里放参数；参数也可以是函数，所以能无限嵌套。'],
+    ['每格一个表达式', '书写板上一格 = 一个完整的字。格与格在 DSL 里用空格隔开。'],
+    ['| = 空格子', '这一格还空着。空格子是合法的，会被保存下来。'],
+    ['line() = 换行', '把句子分成多行，渲染时自动留出行距。'],
+    ['缩进 / 换行', 'DSL 内部可以随意换行缩进，不影响结果（只有 | 和 line() 有排版含义）。'],
+    ['指数写法', 'exp(a +3)：+3 表示 a 上方加三条横线；-1 表示下方一条。'],
+];
+
+export function HelpModal({ open, onClose }: { open: boolean; onClose: () => void }) {
     return (
-        <Drawer open={open} onClose={onClose} size={640} title="DSL 与结构">
+        <Modal
+            open={open}
+            onCancel={onClose}
+            footer={null}
+            width={860}
+            title="兴语 DSL 说明"
+            styles={{ body: { maxHeight: '72vh', overflowY: 'auto' } }}
+        >
             <Paragraph>
-                兴语是「部件 + 结构」拼出来的：每个词有自己的字形，词与词按关系拼成新字。
-                下面的写法和渲染器完全一致，空格分隔参数（不是逗号）。
+                兴语是「部件 + 结构」拼出来的：字典里每个词都有自己的字形，词与词按关系组合成新字。
+                DSL 用一套前缀写法描述这种组合，本项目的渲染器和编辑器用的是同一套语法。
             </Paragraph>
 
+            <Title level={5}>1. 基本语法</Title>
+            <Table
+                size="small"
+                pagination={false}
+                rowKey={(row) => row[0]}
+                dataSource={SYNTAX_ROWS}
+                columns={[
+                    { title: '规则', dataIndex: 0, width: 180 },
+                    { title: '说明', dataIndex: 1 },
+                ]}
+            />
+            <Paragraph style={{ marginTop: 12 }}>
+                例子：<Text code>lr(fb(to) person)</Text> —— 把「to」翻转过来，和「person」左右拼在一起。
+            </Paragraph>
+
+            <Title level={5}>2. 结构函数</Title>
             <Table
                 size="small"
                 pagination={false}
@@ -307,8 +423,9 @@ export function HelpDrawer({ open, onClose }: { open: boolean; onClose: () => vo
                 ]}
             />
 
-            <Paragraph style={{ marginTop: 16 }}>
-                <Text strong>修饰符</Text>（写在最后一个参数，可选一个）
+            <Title level={5}>3. 修饰符</Title>
+            <Paragraph type="secondary" style={{ marginBottom: 8 }}>
+                写在参数后面，一个组合只能选一个；不写就是默认比例。
             </Paragraph>
             <List
                 size="small"
@@ -323,12 +440,17 @@ export function HelpDrawer({ open, onClose }: { open: boolean; onClose: () => vo
                 )}
             />
 
-            <Paragraph style={{ marginTop: 16 }}>
-                <Text strong>在编辑器里怎么用</Text>
+            <Title level={5}>4. 排版</Title>
+            <Paragraph>
+                每格一个表达式，格与格之间用空格分隔；<Text code>|</Text> 是空格子，
+                <Text code>line()</Text> 换行。例如：
             </Paragraph>
             <Paragraph>
-                <Text code>ud(oi(head loop tiny) think)</Text> —— 心（头里嵌循环）+ 想 = 爱
+                <Text code>lr(fb(to) person) ud(oi(head loop tiny) think) line() 1 oi(eq same) 2</Text>
             </Paragraph>
-        </Drawer>
+            <Paragraph type="secondary" style={{ fontSize: 12 }}>
+                反查：点纸面任意一格，右侧字典会告诉你这个字形对应哪个词；形状对不上时会按相似度推荐。
+            </Paragraph>
+        </Modal>
     );
 }
