@@ -49,11 +49,13 @@ const NUMBER_RE = /[+-]?\d+(?:\.\d+)?/y;
 
 class Parser {
     private pos = 0;
+    private readonly text: string;
+    private readonly dict: Dictionary;
 
-    constructor(
-        private readonly text: string,
-        private readonly dict: Dictionary,
-    ) {}
+    constructor(text: string, dict: Dictionary) {
+        this.text = text;
+        this.dict = dict;
+    }
 
     parse(): Node[] {
         const nodes: Node[] = [];
@@ -109,69 +111,62 @@ class Parser {
         }
 
         this.pos += 1; // 吃掉 '('
+        this.skipSpaces();
 
         if (name === 'line') {
-            this.skipSpaces();
             this.expect(')');
             return { kind: 'line' };
         }
 
-        const args: Node[] = [];
-        let power: number | undefined;
-
-        this.skipSpaces();
-        while (this.pos < this.text.length && this.text[this.pos] !== ')') {
-            if (name === 'exp' && args.length === 1) {
-                power = this.parseNumber();
-            } else {
-                args.push(this.parseExpression());
-            }
-            this.skipSpaces();
-        }
-        this.expect(')');
-
         if (name === 'exp') {
-            if (args.length !== 1 || power === undefined) {
-                throw new DslError('exp 的写法是 exp(文字 指数)，例如 exp(1 +3)', start);
-            }
-            return { kind: 'exp', a: args[0], power };
+            const base = this.parseExpression();
+            this.skipSpaces();
+            const power = this.parseNumber();
+            this.skipSpaces();
+            this.expect(')');
+            return { kind: 'exp', a: base, power };
         }
 
         if (isUnary) {
-            if (args.length !== 1) throw new DslError(`${name} 需要 1 个参数`, start);
-            return { kind: 'un', op: name as UnOp, a: args[0] };
+            const child = this.parseExpression();
+            this.skipSpaces();
+            this.expect(')');
+            return { kind: 'un', op: name as UnOp, a: child };
         }
 
-        // 二进制结构：可能带一个修饰符关键字。
-        if (args.length < 2) throw new DslError(`${name} 需要 2 个参数`, start);
+        const a = this.parseExpression();
+        this.skipSpaces();
+        const b = this.parseExpression();
+        this.skipSpaces();
 
         let mod: Modifier | undefined;
-        if (args.length === 3) {
-            const extra = args[2];
-            if (extra.kind !== 'word') {
-                throw new DslError(`${name} 的第 3 个参数只能是修饰符关键字`, start);
-            }
+
+        if (this.text[this.pos] !== ')') {
+            const keyword = this.readKeyword();
             const allowed = modifiersFor(name);
-            if (!allowed.includes(extra.word as Modifier)) {
+            if (!allowed.includes(keyword as Modifier)) {
                 throw new DslError(
-                    `${name} 不认识修饰符「${extra.word}」${
+                    `${name} 不认识修饰符「${keyword}」${
                         allowed.length > 0 ? `（可用：${allowed.join(' / ')}）` : ''
                     }`,
                     start,
                 );
             }
-            mod = extra.word as Modifier;
-        } else if (args.length > 3) {
-            throw new DslError(`${name} 最多接受 3 个参数`, start);
+            mod = keyword as Modifier;
+            this.skipSpaces();
         }
 
-        return {
-            kind: 'bin',
-            op: name as BinOp,
-            a: args[0],
-            b: args[1],
-            mod,
-        };
+        this.expect(')');
+        return { kind: 'bin', op: name as BinOp, a, b, mod };
+    }
+
+    private readKeyword(): string {
+        const start = this.pos;
+        while (this.pos < this.text.length && /[a-z]/.test(this.text[this.pos])) this.pos += 1;
+        if (this.pos === start) {
+            throw new DslError('这里应该是一个修饰符关键字', start);
+        }
+        return this.text.slice(start, this.pos);
     }
 
     private parseNumber(): number {
@@ -210,8 +205,8 @@ export function nodeToDsl(node: Node): string {
         case 'exp':
             return `exp(${nodeToDsl(node.a)} ${node.power >= 0 ? '+' : ''}${node.power})`;
         case 'bin': {
-            const flags = node.rawMod ?? (node.mod === undefined ? '' : MODIFIER_FLAGS[node.mod]);
-            const mod = flags === '' ? '' : ` ${node.mod ?? flags}`;
+            // 组合修饰符（如 "r="）只在渲染时生效，DSL 里无法表达，所以不写出来。
+            const mod = node.mod === undefined ? '' : ` ${node.mod}`;
             return `${node.op}(${nodeToDsl(node.a)} ${nodeToDsl(node.b)}${mod})`;
         }
     }

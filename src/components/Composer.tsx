@@ -157,7 +157,7 @@ function NodeView({ node, path, onEdit }: NodeViewProps) {
                         }}
                         trigger={['click']}
                     >
-                        <Button size="small" type="text">
+                        <Button size="small" type="text" data-testid="wrap">
                             包一层
                         </Button>
                     </Dropdown>

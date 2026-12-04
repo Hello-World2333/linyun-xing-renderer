@@ -1,32 +1,66 @@
-# React + TypeScript + Vite
+# 林芸的兴语渲染器
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+一个纯前端的兴语（《Message From Aliens》里的外星文字）字形工作台：**拖拖拽拽把字拼出来、看着它实时长出来、再反查它在字典里是哪个词**。
 
-Currently, two official plugins are available:
+- **拖拽拼字**：从部件库拖字到拼字台，任意嵌套「左右 / 上下 / 内嵌 / 双联 / 镜像 / 指数」等结构，DSL 和字形实时更新。
+- **手动 DSL**：语法和渲染器完全一致（`lr(a b)`、`ud(a b)`、`oi(a b more)`……），手改立刻重新渲染，语法错误会指出位置。
+- **字形查字典**：不管这个字是拼出来的还是直接选的，只要形状和字典里某个词一致，就给出词条；不一致时按字形相似度推荐最接近的几个词。
+- **中文搜索**：按中文名、中文释义、英文键名、英文原释义搜索全部 1408 个词条。
+- **墨纸 / 白纸**两套预览配色，可导出 SVG。
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## 技术栈
 
-## React Compiler
+React 19 + TypeScript + Vite + Ant Design 6，无后端、无网络请求，全部计算在浏览器里完成。
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## 快速开始
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev        # 本地开发：http://localhost:5173
+npm run build      # 产物在 dist/，纯静态，可以直接放到任意静态服务器
+npm run preview    # 预览构建产物
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+`vite.config.ts` 里 `base: './'`，所以 `dist/index.html` 直接双击也能打开（file:// 下也可以）。
+
+## 目录结构
+
+```
+src/
+  data/words.json        1408 个词条（中文名、释义、结构代码、构件）
+  xing/geometry.ts       字形几何引擎（归一化 / 盒子分配 / 结构合成）
+  xing/dictionary.ts     词条表、字形缓存、结构键
+  xing/dsl.ts            DSL 解析器 / 序列化 / 求值
+  xing/editor.ts         拼字台用的节点树（含空槽）
+  xing/signature.ts      字形栅格签名与相似度
+  components/            界面组件（部件库、拼字台、字典、抽屉）
+```
+
+## 字形是怎么拼出来的
+
+规则与游戏一致：每个部件先按自身墨迹归一化到「最大半径 1」，再按结构关系分配盒子——
+左右拼接时两件等高、宽度按各自宽高比分配；内嵌时外层铺满、内层按比例缩放；最后整体归一化到字格。
+
+拼出来的节点树会直接序列化成 DSL，所以「拖出来的字」和「手写的 DSL」是同一种东西。
+
+## 字形匹配
+
+启动时把 1408 个词条逐个合成并栅格化成 24×24 的签名（约一两秒，左下角有进度）。
+
+- 相似度 = 两个签名的余弦相似度，**≥ 0.995 判定为字形一致**；
+- 同时用「结构键」判断结构一致（例如手写 `ud(person think)` 与词条 `love` 结构相同）；
+- 都不一致时，按相似度给出前 8 个推荐。
+
+## 数据来源
+
+词条数据来自社区中文词典项目
+[`DaXiGua732/message-from-aliens-zh-dictionary`](https://github.com/DaXiGua732/message-from-aliens-zh-dictionary)
+的 `dictionary_zh.csv`（1408 词）。中文名、释义、结构代码与构件均出自该词典，本项目只在其基础上做字形合成与交互。
+
+版权与免责声明见 [NOTICE.md](./NOTICE.md)。
+
+## 已知限制
+
+- 少数词条使用了组合修饰符（如 `r=`、`l=`），DSL 关键字无法完整表达；渲染时会保留，但改动该节点后会丢失。
+- 多字句子（用 `|`、`line()` 排版）只能预览，不能图形化拼装。
+- 字形相似度是像素级近似，笔画粗细和画布比例会影响分数；完全一样的结构会得到 1.0。

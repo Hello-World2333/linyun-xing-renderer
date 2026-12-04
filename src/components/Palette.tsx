@@ -99,6 +99,7 @@ export function Palette({ recent, onSelect }: Props) {
                         <div
                             key={entry.word}
                             className="palette-row"
+                            data-word={entry.word}
                             draggable
                             onDragStart={(event) => {
                                 event.dataTransfer.setData('text/xing-word', entry.word);
