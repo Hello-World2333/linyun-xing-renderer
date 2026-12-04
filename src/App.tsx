@@ -45,7 +45,15 @@ import { makeSignature, similarity, type Signature } from './xing/signature';
 import { sentenceToSvg, shapeToSvg } from './xing/render';
 import { layoutCell } from './xing/layout';
 import { Palette } from './components/Palette';
-import { CellCanvas, FunctionMenu, GridEditor, RenderView, readPayload, type DropPayload } from './components/GridEditor';
+import {
+    CellCanvas,
+    FunctionMenu,
+    GridEditor,
+    RenderView,
+    readPayload,
+    type DropPayload,
+    type NodeRef,
+} from './components/GridEditor';
 import { DictionaryPanel, HelpDrawer, WordDrawer, type MatchResult } from './components/Dictionary';
 import { MODIFIER_LABELS } from './components/labels';
 
@@ -102,6 +110,12 @@ function saveClip(clip: EditorNode[]): void {
         /* 忽略配额问题 */
     }
 }
+
+const isEmptyPayload = (payload: DropPayload): boolean =>
+    payload.word === undefined &&
+    payload.fn === undefined &&
+    payload.cell === undefined &&
+    payload.node === undefined;
 
 function cloneNode(node: EditorNode): EditorNode {
     return JSON.parse(JSON.stringify(node)) as EditorNode;
@@ -438,7 +452,19 @@ export default function App() {
     );
 
     const moveNode = useCallback(
-        (from: { row: number; col: number; path: number[] }, row: number, col: number, path: number[]) => {
+        (from: NodeRef, row: number, col: number, path: number[]) => {
+            // 从剪切板拖出来的东西：直接复制一份放到目标位置，书写板其他格子不动
+            if (from.from === 'clip') {
+                const node = clip[from.col];
+                if (node === undefined) return;
+                const grid = rows.map((line) => [...line]);
+                if (grid[row]?.[col] === undefined) return;
+                grid[row][col] = updateAt(grid[row][col], path, () => cloneNode(node));
+                commit(grid);
+                setSelection({ row, col, path });
+                return;
+            }
+
             const srcCell = rows[from.row]?.[from.col];
             const targetCell = rows[row]?.[col];
             if (srcCell === undefined || targetCell === undefined) return;
@@ -479,7 +505,7 @@ export default function App() {
             commit(grid);
             setSelection({ row: targetRow, col: targetCol, path });
         },
-        [rows, commit],
+        [rows, clip, commit],
     );
 
     const applyPayloadAt = useCallback(
@@ -521,7 +547,18 @@ export default function App() {
     );
 
     const handleMoveCellTo = useCallback(
-        (from: { row: number; col: number }, row: number, index: number) => {
+        (from: { row: number; col: number; from?: 'board' | 'clip' }, row: number, index: number) => {
+            if (from.from === 'clip') {
+                const node = clip[from.col];
+                if (node === undefined) return;
+                const grid = rows.map((line) => [...line]);
+                const targetRow = Math.max(0, Math.min(row, grid.length - 1));
+                const at = Math.max(0, Math.min(index, grid[targetRow].length));
+                grid[targetRow].splice(at, 0, cloneNode(node));
+                commit(grid);
+                setSelection({ row: targetRow, col: at, path: [] });
+                return;
+            }
             const moving = rows[from.row]?.[from.col];
             if (moving === undefined) return;
             const next = rows.map((line) => [...line]);
@@ -531,11 +568,21 @@ export default function App() {
             commit(next);
             setSelection({ row, col: Math.max(0, target), path: [] });
         },
-        [rows, commit],
+        [rows, commit, clip],
     );
 
     const handleMoveCell = useCallback(
-        (from: { row: number; col: number }, to: { row: number; col: number }) => {
+        (from: { row: number; col: number; from?: 'board' | 'clip' }, to: { row: number; col: number }) => {
+            if (from.from === 'clip') {
+                const node = clip[from.col];
+                if (node === undefined) return;
+                const grid = rows.map((line) => [...line]);
+                if (grid[to.row]?.[to.col] === undefined) return;
+                grid[to.row][to.col] = cloneNode(node);
+                commit(grid);
+                setSelection({ row: to.row, col: to.col, path: [] });
+                return;
+            }
             if (from.row === to.row && from.col === to.col) return;
             const moving = rows[from.row]?.[from.col];
             if (moving === undefined) return;
@@ -545,11 +592,22 @@ export default function App() {
             commit(next);
             setSelection({ row: to.row, col: to.col, path: [] });
         },
-        [rows, commit],
+        [rows, commit, clip],
     );
 
     const handleAddCell = useCallback(
         (row: number, payload?: DropPayload) => {
+            if (payload !== undefined && isEmptyPayload(payload)) return;
+            if (payload?.node !== undefined && payload.node.from === 'clip') {
+                const node = clip[payload.node.col];
+                if (node === undefined) return;
+                const grid = rows.map((line) => [...line]);
+                const targetRow = Math.max(0, Math.min(row, grid.length - 1));
+                grid[targetRow].push(cloneNode(node));
+                commit(grid);
+                setSelection({ row: targetRow, col: grid[targetRow].length - 1, path: [] });
+                return;
+            }
             // 拖已有的字/函数过来：直接把它放进新格子，而不是只建一个空格
             if (payload?.node !== undefined) {
                 const taken = takeNode(payload.node);
@@ -576,11 +634,21 @@ export default function App() {
             commit(next);
             setSelection({ row, col: next[row].length - 1, path: [] });
         },
-        [rows, commit, takeNode, handleMoveCellTo],
+        [rows, commit, takeNode, handleMoveCellTo, clip],
     );
 
     const handleAddRow = useCallback(
         (payload?: DropPayload) => {
+            if (payload !== undefined && isEmptyPayload(payload)) return;
+            if (payload?.node !== undefined && payload.node.from === 'clip') {
+                const node = clip[payload.node.col];
+                if (node === undefined) return;
+                const grid = rows.map((line) => [...line]);
+                grid.push([cloneNode(node)]);
+                commit(grid);
+                setSelection({ row: grid.length - 1, col: 0, path: [] });
+                return;
+            }
             if (payload?.node !== undefined) {
                 const taken = takeNode(payload.node);
                 if (taken === null) return;
@@ -613,7 +681,7 @@ export default function App() {
             commit(next);
             setSelection({ row: next.length - 1, col: 0, path: [] });
         },
-        [rows, commit, takeNode],
+        [rows, commit, takeNode, clip],
     );
 
     const handleDeleteCell = useCallback(
@@ -640,7 +708,19 @@ export default function App() {
 
     const handleInsertCell = useCallback(
         (row: number, index: number, payload: DropPayload) => {
+            if (isEmptyPayload(payload)) return;
             let cell: EditorNode = { kind: 'empty' };
+            if (payload.node !== undefined && payload.node.from === 'clip') {
+                const node = clip[payload.node.col];
+                if (node === undefined) return;
+                const grid = rows.map((line) => [...line]);
+                const targetRow = Math.max(0, Math.min(row, grid.length - 1));
+                const at = Math.max(0, Math.min(index, grid[targetRow].length));
+                grid[targetRow].splice(at, 0, cloneNode(node));
+                commit(grid);
+                setSelection({ row: targetRow, col: at, path: [] });
+                return;
+            }
             if (payload.node !== undefined) {
                 const taken = takeNode(payload.node);
                 if (taken === null) return;
@@ -664,7 +744,7 @@ export default function App() {
             commit(next);
             setSelection({ row, col: index, path: [] });
         },
-        [rows, commit],
+        [rows, commit, clip],
     );
 
     const handleBlankDrop = useCallback(
@@ -1262,7 +1342,18 @@ export default function App() {
                                     }}
                                 >
                                     {clip.map((node, index) => (
-                                        <div className="clip-square" key={`${index}-${clip.length}`}>
+                                        <div
+                                            className="clip-square"
+                                            key={`${index}-${clip.length}`}
+                                            draggable
+                                            onDragStart={(event) => {
+                                                event.dataTransfer.setData(
+                                                    'text/xing-cell',
+                                                    JSON.stringify({ row: 0, col: index, from: 'clip' }),
+                                                );
+                                                event.dataTransfer.effectAllowed = 'copy';
+                                            }}
+                                        >
                                             <CellCanvas
                                                 node={node}
                                                 cellRef={{ row: 0, col: index }}
