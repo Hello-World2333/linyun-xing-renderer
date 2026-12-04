@@ -38,7 +38,8 @@ import {
 } from './xing/editor';
 import { normalize, MODIFIER_FLAGS, type BinOp, type Modifier, type Shape } from './xing/geometry';
 import { makeSignature, similarity, type Signature } from './xing/signature';
-import { shapeToSvg } from './xing/render';
+import { sentenceToSvg, shapeToSvg } from './xing/render';
+import { layoutCell } from './xing/layout';
 import { Palette } from './components/Palette';
 import { FunctionMenu, GridEditor, RenderView, type DropPayload } from './components/GridEditor';
 import { DictionaryPanel, HelpDrawer, WordDrawer, type MatchResult } from './components/Dictionary';
@@ -110,6 +111,18 @@ function rowsToDsl(rows: EditorNode[][]): string {
     return rows.map((row) => row.map(cellDsl).join(' ')).join(' line() ');
 }
 
+/** 空格子本身是合法的（DSL 里就是 |），但函数里留空的参数算未完成。 */
+function isCompleteNode(node: EditorNode, allowEmpty: boolean): boolean {
+    if (node.kind === 'empty' || node.kind === 'line') return allowEmpty;
+    if (node.kind === 'word') return true;
+    if (node.kind === 'bin') {
+        return isCompleteNode(node.a, false) && isCompleteNode(node.b, false);
+    }
+    return isCompleteNode(node.a, false);
+}
+
+const isCompleteCell = (node: EditorNode): boolean => isCompleteNode(node, true);
+
 function nodeAtPath(root: EditorNode, path: number[]): EditorNode | null {
     let node: EditorNode | null = root;
     for (const index of path) {
@@ -137,7 +150,7 @@ export default function App() {
     const [saved, setSaved] = useState(false);
     const [dslError, setDslError] = useState<DslError | null>(null);
     const [incomplete, setIncomplete] = useState(
-        () => !(loadStoredRows() ?? initialRows()).every((row) => row.every((cell) => toNode(cell) !== null)),
+        () => !(loadStoredRows() ?? initialRows()).every((row) => row.every(isCompleteCell)),
     );
     const [themeName, setThemeName] = useState<ThemeName>('ink');
     const [recent, setRecent] = useState<string[]>([]);
@@ -249,7 +262,7 @@ export default function App() {
     const commit = useCallback((next: EditorNode[][]) => {
         setRows(next);
         setDslError(null);
-        const complete = next.every((row) => row.every((cell) => toNode(cell) !== null));
+        const complete = next.every((row) => row.every(isCompleteCell));
         setIncomplete(!complete);
         if (complete) setDsl(rowsToDsl(next));
     }, []);
@@ -622,6 +635,54 @@ export default function App() {
         area.setSelectionRange(dslErrorInfo.pos, Math.min(dslErrorInfo.pos + 1, dsl.length));
     }, [dslErrorInfo, dsl.length]);
 
+    const saveBlob = (blob: Blob, filename: string) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+
+    const exportSentence = useCallback(
+        (format: 'svg' | 'png') => {
+            const palette = THEMES[themeName];
+            const shapes = rows.map((row) =>
+                row.map((cell) => layoutCell(cell, dictionary).shape),
+            );
+            const svg = sentenceToSvg(shapes, {
+                cell: 256,
+                padding: 40,
+                stroke: palette.fg,
+                background: palette.bg,
+            });
+
+            if (format === 'svg') {
+                saveBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), 'xing-sentence.svg');
+                return;
+            }
+
+            const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+            const image = new Image();
+            image.onload = () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = image.width || 1024;
+                canvas.height = image.height || 768;
+                const context = canvas.getContext('2d');
+                if (context !== null) {
+                    context.drawImage(image, 0, 0);
+                    canvas.toBlob((png) => {
+                        if (png !== null) saveBlob(png, 'xing-sentence.png');
+                    }, 'image/png');
+                }
+                URL.revokeObjectURL(url);
+            };
+            image.onerror = () => URL.revokeObjectURL(url);
+            image.src = url;
+        },
+        [rows, themeName],
+    );
+
     const copyDsl = useCallback(() => {
         void navigator.clipboard?.writeText(dsl);
     }, [dsl]);
@@ -842,6 +903,20 @@ export default function App() {
                                                     { label: '白纸', value: 'paper' },
                                                 ]}
                                             />
+                                            <Button
+                                                size="small"
+                                                icon={<DownloadOutlined />}
+                                                onClick={() => exportSentence('svg')}
+                                            >
+                                                导出 SVG
+                                            </Button>
+                                            <Button
+                                                size="small"
+                                                icon={<DownloadOutlined />}
+                                                onClick={() => exportSentence('png')}
+                                            >
+                                                导出 PNG
+                                            </Button>
                                         </Space>
                                     </div>
                                     <div className="render-paper" style={{ background: palette.bg }}>
