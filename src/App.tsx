@@ -111,6 +111,12 @@ function saveClip(clip: EditorNode[]): void {
     }
 }
 
+/** 撤销/重做的一步：纸面 + 剪切板。 */
+interface Snapshot {
+    rows: EditorNode[][];
+    clip: EditorNode[];
+}
+
 const isEmptyPayload = (payload: DropPayload): boolean =>
     payload.word === undefined &&
     payload.fn === undefined &&
@@ -194,7 +200,7 @@ export default function App() {
     const [dsl, setDsl] = useState(() => rowsToDsl(loadStoredRows() ?? initialRows()));
     const [saved, setSaved] = useState(false);
     const [clip, setClip] = useState<EditorNode[]>(() => loadClip());
-    const historyRef = useRef<{ past: EditorNode[][][]; future: EditorNode[][][] }>({
+    const historyRef = useRef<{ past: Snapshot[]; future: Snapshot[] }>({
         past: [],
         future: [],
     });
@@ -327,7 +333,7 @@ export default function App() {
      * 连续在 DSL 里打字会合并成一步，按一次 Ctrl+Z 就能退掉一整段输入。
      */
     const pushHistory = useCallback(
-        (snapshot: EditorNode[][], kind: 'dsl' | 'other' = 'other') => {
+        (snapshot: Snapshot, kind: 'dsl' | 'other' = 'other') => {
             const now = Date.now();
             const merge =
                 kind === 'dsl' &&
@@ -347,13 +353,23 @@ export default function App() {
     );
 
     /** 直接切换到某个快照（撤销/重做共用）。 */
-    const applySnapshot = useCallback((next: EditorNode[][]) => {
+    const applySnapshot = useCallback((next: EditorNode[][], nextClip?: EditorNode[]) => {
         setRows(next);
         setDslError(null);
         const complete = next.every((row) => row.every(isCompleteCell));
         setIncomplete(!complete);
         if (complete) setDsl(rowsToDsl(next));
+        if (nextClip !== undefined) setClip(nextClip);
     }, []);
+
+    /** 只改剪切板的操作也记一步历史。 */
+    const setClipWithHistory = useCallback(
+        (next: EditorNode[]) => {
+            pushHistory({ rows, clip });
+            setClip(next);
+        },
+        [rows, clip, pushHistory],
+    );
 
     /** 纸面至少保留一个空位，避免删空之后没法继续操作。 */
     const normalizeGrid = (next: EditorNode[][]): EditorNode[][] => {
@@ -364,31 +380,31 @@ export default function App() {
 
     const commit = useCallback(
         (next: EditorNode[][]) => {
-            pushHistory(rows);
+            pushHistory({ rows, clip });
             applySnapshot(normalizeGrid(next));
         },
-        [rows, pushHistory, applySnapshot],
+        [rows, clip, pushHistory, applySnapshot],
     );
 
     const undo = useCallback(() => {
         const history = historyRef.current;
         if (history.past.length === 0) return;
-        history.future.push(rows);
+        history.future.push({ rows, clip });
         const previous = history.past.pop();
         if (previous === undefined) return;
-        applySnapshot(previous);
+        applySnapshot(previous.rows, previous.clip);
         syncHistoryFlags();
-    }, [rows, applySnapshot, syncHistoryFlags]);
+    }, [rows, clip, applySnapshot, syncHistoryFlags]);
 
     const redo = useCallback(() => {
         const history = historyRef.current;
         if (history.future.length === 0) return;
-        history.past.push(rows);
+        history.past.push({ rows, clip });
         const next = history.future.pop();
         if (next === undefined) return;
-        applySnapshot(next);
+        applySnapshot(next.rows, next.clip);
         syncHistoryFlags();
-    }, [rows, applySnapshot, syncHistoryFlags]);
+    }, [rows, clip, applySnapshot, syncHistoryFlags]);
 
     // Ctrl/Cmd+Z 撤销，Ctrl/Cmd+Shift+Z 或 Ctrl+Y 重做
     useEffect(() => {
@@ -419,12 +435,13 @@ export default function App() {
         [rows, commit],
     );
 
-    const copyToClipboard = useCallback((node: EditorNode) => {
-        setClip((current) => {
-            const next = [...current, cloneNode(node)];
-            return next.length > CLIP_LIMIT ? next.slice(next.length - CLIP_LIMIT) : next;
-        });
-    }, []);
+    const copyToClipboard = useCallback(
+        (node: EditorNode) => {
+            const next = [...clip, cloneNode(node)];
+            setClipWithHistory(next.length > CLIP_LIMIT ? next.slice(next.length - CLIP_LIMIT) : next);
+        },
+        [clip, setClipWithHistory],
+    );
 
     /** 从纸面上取下一个节点（源格子被搬空就删掉），返回新网格和删掉的行号。 */
     const takeNode = useCallback(
@@ -806,7 +823,7 @@ export default function App() {
         (payload: DropPayload) => {
             if (payload.node !== undefined) {
                 if (payload.node.from === 'clip') {
-                    setClip((current) => current.filter((_, index) => index !== payload.node?.col));
+                    setClipWithHistory(clip.filter((_, index) => index !== payload.node?.col));
                     return;
                 }
                 const taken = takeNode(payload.node);
@@ -815,7 +832,7 @@ export default function App() {
             }
             if (payload.cell !== undefined) {
                 if (payload.cell.from === 'clip') {
-                    setClip((current) => current.filter((_, index) => index !== payload.cell?.col));
+                    setClipWithHistory(clip.filter((_, index) => index !== payload.cell?.col));
                     return;
                 }
                 const grid = rows.map((line) => [...line]);
@@ -934,7 +951,7 @@ export default function App() {
         setDsl(value);
         try {
             const next = rowsFromDsl(value);
-            pushHistory(rows, 'dsl');
+            pushHistory({ rows, clip }, 'dsl');
             setRows(next);
             setDslError(null);
             if (
@@ -1085,7 +1102,7 @@ export default function App() {
                                 icon={<ReloadOutlined />}
                                 onClick={() => {
                                     window.localStorage.removeItem(STORAGE_KEY);
-                                    pushHistory(rows);
+                                    pushHistory({ rows, clip });
                                     const fresh = initialRows();
                                     setRows(fresh);
                                     setDsl(rowsToDsl(fresh));
@@ -1324,7 +1341,7 @@ export default function App() {
                                         <Button
                                             size="small"
                                             disabled={clip.length === 0}
-                                            onClick={() => setClip([])}
+                                            onClick={() => setClipWithHistory([])}
                                         >
                                             清空
                                         </Button>
@@ -1337,7 +1354,7 @@ export default function App() {
                                         event.preventDefault();
                                         const node = clipFromPayload(readPayload(event));
                                         if (node !== null) {
-                                            setClip((current) => [...current, node]);
+                                            setClipWithHistory([...clip, node]);
                                         }
                                     }}
                                 >
@@ -1364,8 +1381,8 @@ export default function App() {
                                                 onDropAt={(path, payload) => {
                                                     const incoming = clipFromPayload(payload);
                                                     if (incoming === null) return;
-                                                    setClip((current) =>
-                                                        current.map((item, i) =>
+                                                    setClipWithHistory(
+                                                        clip.map((item, i) =>
                                                             i === index
                                                                 ? updateAt(item, path, () => incoming)
                                                                 : item,
@@ -1375,8 +1392,8 @@ export default function App() {
                                                 onDropRoot={(payload) => {
                                                     const incoming = clipFromPayload(payload);
                                                     if (incoming === null) return;
-                                                    setClip((current) =>
-                                                        current.map((item, i) =>
+                                                    setClipWithHistory(
+                                                        clip.map((item, i) =>
                                                             i === index ? incoming : item,
                                                         ),
                                                     );
@@ -1386,8 +1403,8 @@ export default function App() {
                                                 className="cell-close"
                                                 title="从剪切板移除"
                                                 onClick={() =>
-                                                    setClip((current) =>
-                                                        current.filter((_, i) => i !== index),
+                                                    setClipWithHistory(
+                                                        clip.filter((_, i) => i !== index),
                                                     )
                                                 }
                                             >
