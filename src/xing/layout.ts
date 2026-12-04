@@ -25,6 +25,8 @@ export interface CellLayout {
     shape: Shape;
     /** 归一化到 [-1,1] 之后的区域（与 shape 同一坐标系）。 */
     regions: Region[];
+    /** 整字框架（含占位块），用来定位根节点和留白。 */
+    frame: Bounds;
 }
 
 /** 空位用一个单位方块占位，这样合成出来的尺寸就是「一个字大概占多大」。 */
@@ -182,31 +184,38 @@ function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
 
 /** 计算一个格子的可渲染字形和所有可交互区域（坐标已归一化到 [-1,1]）。 */
 export function layoutCell(node: EditorNode, dict: Dictionary): CellLayout {
-    if (node.kind === 'line') return { shape: [], regions: [] };
+    if (node.kind === 'line')
+        return { shape: [], regions: [], frame: { minX: -1, maxX: 1, minY: -1, maxY: 1 } };
 
     const laid = layoutNode(node, dict);
-    const ink: Shape = laid.shape.filter((_, index) => !laid.ghost[index]);
-
-    // 一个实心笔画都没有（比如刚拖出来一个 ud，两个参数都还空着）：
-    // 用占位方块的位置来定位空位，否则会出现「只有一个虚线框」的情况。
-    const ref: Shape = ink.length > 0 ? ink : laid.shape;
-    if (ref.length === 0) {
-        return { shape: [], regions: [] };
+    if (laid.shape.length === 0) {
+        return {
+            shape: [],
+            regions: [],
+            frame: { minX: -1, maxX: 1, minY: -1, maxY: 1 },
+        };
     }
 
-    const inkBox = bounds(ref);
-    const normalized = normalize(ref);
+    // 归一化始终以「含占位块」的整字为准：这样往 ud 的一个空位里填东西时，
+    // 整体框架不会缩到只剩那一个部件，另一个空位也不会跑出可视区。
+    const refBox = bounds(laid.shape);
+    const normalized = normalize(laid.shape);
     const normBox = bounds(normalized);
 
-    // 用 ink 自身的变换把区域一起搬过去
-    const scale = (normBox.maxX - normBox.minX) / Math.max(inkBox.maxX - inkBox.minX, 1e-6);
-    const ox = normBox.minX - inkBox.minX * scale;
-    const oy = normBox.minY - inkBox.minY * scale;
+    const scale = (normBox.maxX - normBox.minX) / Math.max(refBox.maxX - refBox.minX, 1e-6);
+    const ox = normBox.minX - refBox.minX * scale;
+    const oy = normBox.minY - refBox.minY * scale;
     const xf: Xf = { sx: scale, sy: scale, ox, oy };
 
+    // 只画实心笔画（占位块不画），但用上面的框架变换
+    const ink: Shape = laid.shape
+        .filter((_, index) => !laid.ghost[index])
+        .map((stroke) => stroke.map(([x, y]) => [x * xf.sx + xf.ox, y * xf.sy + xf.oy] as const));
+
     return {
-        shape: ink.length > 0 ? normalized : [],
+        shape: ink.map((stroke) => stroke.map(([x, y]) => [x, y])),
         regions: laid.regions.map((region) => ({ ...region, box: applyXf(xf, region.box) })),
+        frame: normBox,
     };
 }
 
