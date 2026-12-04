@@ -37,7 +37,7 @@ const FN_SPECS: FnSpec[] = [
         key: `un:${op}` as FnKey,
         label: UN_LABELS[op],
     })),
-    { key: 'exp', label: '指数' },
+    { key: 'exp', label: '指数（上加横线）' },
 ];
 
 /** 用两个小方块示意结构关系。 */
@@ -276,8 +276,7 @@ function NodeBox({
     const contentWidth = Math.max(2, toPx(box.maxX, size) - absLeft);
     const contentHeight = Math.max(2, toPx(-box.minY, size) - absTop);
 
-    const isFunction = node.kind === 'bin' || node.kind === 'un' || node.kind === 'exp';
-    const pad = overlay || !isFunction ? 0 : 12;
+    const pad = 0;
     const frameLeft = absLeft - pad;
     const frameTop = absTop - pad;
     const left = frameLeft - originX;
@@ -464,7 +463,7 @@ function NodeBox({
                 ) : null}
             </>,
             showLabel ? (
-                <span className="nbox-label" style={{ left: 0, top: -17 }}>
+                <span className="nbox-label" style={{ left: 0, top: -18 }}>
                     {BIN_LABELS[node.op]}
                     {node.mod ? ` · ${node.mod}` : ''}
                 </span>
@@ -501,8 +500,8 @@ function NodeBox({
             ) : null}
         </>,
         showLabel ? (
-            <span className="nbox-label" style={{ left: 0, top: -17 }}>
-                {node.kind === 'exp' ? `指数 ${node.power}` : UN_LABELS[node.op]}
+            <span className="nbox-label" style={{ left: 0, top: -18 }}>
+                {node.kind === 'exp' ? `指数 +${node.power}` : UN_LABELS[node.op]}
             </span>
         ) : null,
     );

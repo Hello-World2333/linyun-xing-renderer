@@ -13,6 +13,7 @@ import {
     Typography,
 } from 'antd';
 import { dictionary, WORDS } from '../data';
+import { searchWords } from '../xing/search';
 import type { WordEntry } from '../xing/dictionary';
 import { WordGlyph } from './Glyph';
 
@@ -82,15 +83,9 @@ export function DictionaryPanel({ match, ready, selected, onOpen, onUse }: Panel
     const results =
         query.trim() === ''
             ? []
-            : WORDS.filter((entry) => {
-                  const q = query.trim().toLowerCase();
-                  return (
-                      entry.word.toLowerCase().includes(q) ||
-                      entry.zh.includes(query.trim()) ||
-                      entry.en.toLowerCase().includes(q) ||
-                      entry.gloss.includes(query.trim())
-                  );
-              }).slice(0, 40);
+            : searchWords(query, WORDS)
+                  .slice(0, 60)
+                  .map((hit) => hit.entry);
 
     const exact = match?.exact[0];
 

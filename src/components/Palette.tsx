@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Empty, Input, Segmented, Tag, Typography } from 'antd';
 import { BASE_WORDS, WORDS, dictionary } from '../data';
+import { searchWords } from '../xing/search';
 import type { WordEntry } from '../xing/dictionary';
 import { WordGlyph } from './Glyph';
 
@@ -12,25 +13,15 @@ interface Props {
 
 const { Text } = Typography;
 
-function matches(entry: WordEntry, query: string): boolean {
-    if (query === '') return true;
-    const q = query.toLowerCase();
-    return (
-        entry.word.toLowerCase().includes(q) ||
-        entry.zh.includes(query) ||
-        entry.en.toLowerCase().includes(q) ||
-        entry.gloss.includes(query) ||
-        entry.cat.includes(query)
-    );
-}
-
 export function Palette({ recent, onSelect, onUse }: Props) {
     const [query, setQuery] = useState('');
     const [tab, setTab] = useState<'base' | 'all'>('base');
 
     const list = useMemo(() => {
         const source = tab === 'base' ? BASE_WORDS : WORDS;
-        return source.filter((entry) => matches(entry, query.trim())).slice(0, 160);
+        return searchWords(query, source)
+            .slice(0, 200)
+            .map((hit) => hit.entry);
     }, [tab, query]);
 
     const recentEntries = useMemo(

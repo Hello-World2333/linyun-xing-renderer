@@ -524,6 +524,19 @@ export default function App() {
         );
     }, [selection, updateCell]);
 
+    const setExpPower = useCallback(
+        (power: number) => {
+            if (selection === null) return;
+            const clamped = Math.max(-3, Math.min(6, power));
+            updateCell(selection.row, selection.col, (cell) =>
+                updateAt(cell, selection.path, (node) =>
+                    node.kind === 'exp' ? { ...node, power: clamped } : node,
+                ),
+            );
+        },
+        [selection, updateCell],
+    );
+
     const setModifier = useCallback(
         (mod: Modifier | undefined) => {
             if (selection === null) return;
@@ -769,6 +782,25 @@ export default function App() {
                                                     : ''}
                                             </Text>
                                             <Space>
+                                                {selectedSubNode?.kind === 'exp' ? (
+                                                    <Space.Compact>
+                                                        <Button
+                                                            size="small"
+                                                            onClick={() => setExpPower(selectedSubNode.power - 1)}
+                                                        >
+                                                            −
+                                                        </Button>
+                                                        <Button size="small" disabled>
+                                                            指数 +{selectedSubNode.power}
+                                                        </Button>
+                                                        <Button
+                                                            size="small"
+                                                            onClick={() => setExpPower(selectedSubNode.power + 1)}
+                                                        >
+                                                            +
+                                                        </Button>
+                                                    </Space.Compact>
+                                                ) : null}
                                                 {selectedModifiers.length > 0 ? (
                                                     <Select
                                                         size="small"
