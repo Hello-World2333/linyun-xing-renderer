@@ -753,3 +753,129 @@ body {
     text-align: center;
     line-height: 1.5;
 }
+
+/* ---------------- 结构画布 ---------------- */
+
+.cell-stage {
+    position: relative;
+    background: #0d0d10;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.nbox {
+    position: absolute;
+    box-sizing: border-box;
+}
+
+.nbox-word {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+}
+
+.nbox-slot {
+    border: 1px dashed rgba(217, 179, 108, 0.55);
+    border-radius: 6px;
+    background: rgba(217, 179, 108, 0.05);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(217, 179, 108, 0.85);
+    font-size: 10px;
+}
+
+.nbox-slot-label {
+    pointer-events: none;
+}
+
+.nbox-fn {
+    border: 1px dashed rgba(217, 179, 108, 0.22);
+    border-radius: 6px;
+}
+
+.nbox-unary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.nbox-label {
+    position: absolute;
+    top: -2px;
+    left: 2px;
+    font-size: 9px;
+    line-height: 1.2;
+    color: rgba(217, 179, 108, 0.8);
+    background: #0d0d10;
+    padding: 0 2px;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+.nbox-selected {
+    border-color: #ffe6b3 !important;
+    box-shadow: 0 0 0 1px rgba(255, 230, 179, 0.35);
+}
+
+.nbox-hover {
+    border-color: #d9b36c !important;
+    background: rgba(217, 179, 108, 0.04);
+}
+
+.grid-square {
+    position: relative;
+    width: 176px;
+    height: 176px;
+    border: 1px solid #26262e;
+    border-radius: 12px;
+    background: #121217;
+}
+
+.grid-square-selected {
+    border-color: #d9b36c;
+    box-shadow: 0 0 0 1px rgba(217, 179, 108, 0.35);
+}
+
+.grid-square-hover {
+    border-color: #d9b36c;
+}
+
+.cell-handle,
+.cell-close {
+    position: absolute;
+    top: 4px;
+    font-size: 12px;
+    color: #8a8a96;
+    opacity: 0;
+    transition: opacity 0.15s;
+    z-index: 50;
+    line-height: 1;
+    padding: 2px 4px;
+    border-radius: 4px;
+    background: rgba(13, 13, 16, 0.85);
+}
+
+.cell-handle {
+    left: 4px;
+    cursor: grab;
+}
+
+.cell-close {
+    right: 4px;
+    cursor: pointer;
+}
+
+.grid-square:hover .cell-handle,
+.grid-square:hover .cell-close {
+    opacity: 1;
+}
+
+.cell-handle:active {
+    cursor: grabbing;
+}
+
+.cell-inner {
+    position: absolute;
+}
