@@ -16,6 +16,7 @@ import {
 } from 'antd';
 import {
     CopyOutlined,
+    DeleteOutlined,
     DownloadOutlined,
     QuestionCircleOutlined,
     RedoOutlined,
@@ -44,7 +45,7 @@ import { makeSignature, similarity, type Signature } from './xing/signature';
 import { sentenceToSvg, shapeToSvg } from './xing/render';
 import { layoutCell } from './xing/layout';
 import { Palette } from './components/Palette';
-import { FunctionMenu, GridEditor, RenderView, type DropPayload } from './components/GridEditor';
+import { CellCanvas, FunctionMenu, GridEditor, RenderView, readPayload, type DropPayload } from './components/GridEditor';
 import { DictionaryPanel, HelpDrawer, WordDrawer, type MatchResult } from './components/Dictionary';
 import { MODIFIER_LABELS } from './components/labels';
 
@@ -54,6 +55,9 @@ const DEFAULT_DSL = 'ud(oi(head loop tiny) think)';
 
 /** 本地自动保存的键；改了数据结构就换版本号。 */
 const STORAGE_KEY = 'linyun-xing-renderer.grid.v1';
+const CLIP_KEY = 'linyun-xing-renderer.clip.v1';
+/** 剪切板最多放这么多条。 */
+const CLIP_LIMIT = 24;
 
 const isEditorNode = (value: unknown): value is EditorNode => {
     if (value === null || typeof value !== 'object') return false;
@@ -77,6 +81,30 @@ function loadStoredRows(): EditorNode[][] | null {
     } catch {
         return null;
     }
+}
+
+function loadClip(): EditorNode[] {
+    try {
+        const raw = window.localStorage.getItem(CLIP_KEY);
+        if (raw === null) return [];
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed) || !parsed.every(isEditorNode)) return [];
+        return parsed as EditorNode[];
+    } catch {
+        return [];
+    }
+}
+
+function saveClip(clip: EditorNode[]): void {
+    try {
+        window.localStorage.setItem(CLIP_KEY, JSON.stringify(clip));
+    } catch {
+        /* 忽略配额问题 */
+    }
+}
+
+function cloneNode(node: EditorNode): EditorNode {
+    return JSON.parse(JSON.stringify(node)) as EditorNode;
 }
 
 function saveRows(rows: EditorNode[][]): void {
@@ -151,6 +179,7 @@ export default function App() {
     const [view, setView] = useState<'edit' | 'render'>('edit');
     const [dsl, setDsl] = useState(() => rowsToDsl(loadStoredRows() ?? initialRows()));
     const [saved, setSaved] = useState(false);
+    const [clip, setClip] = useState<EditorNode[]>(() => loadClip());
     const historyRef = useRef<{ past: EditorNode[][][]; future: EditorNode[][][] }>({
         past: [],
         future: [],
@@ -177,6 +206,10 @@ export default function App() {
         }, 250);
         return () => window.clearTimeout(timer);
     }, [rows]);
+
+    useEffect(() => {
+        saveClip(clip);
+    }, [clip]);
 
     /* ---------- 字形索引 ---------- */
     useEffect(() => {
@@ -308,10 +341,17 @@ export default function App() {
         if (complete) setDsl(rowsToDsl(next));
     }, []);
 
+    /** 纸面至少保留一个空位，避免删空之后没法继续操作。 */
+    const normalizeGrid = (next: EditorNode[][]): EditorNode[][] => {
+        const grid = next.length === 0 ? [[{ kind: 'empty' } as EditorNode]] : next;
+        const hasCell = grid.some((row) => row.length > 0);
+        return hasCell ? grid : [[{ kind: 'empty' } as EditorNode]];
+    };
+
     const commit = useCallback(
         (next: EditorNode[][]) => {
             pushHistory(rows);
-            applySnapshot(next);
+            applySnapshot(normalizeGrid(next));
         },
         [rows, pushHistory, applySnapshot],
     );
@@ -364,6 +404,13 @@ export default function App() {
         },
         [rows, commit],
     );
+
+    const copyToClipboard = useCallback((node: EditorNode) => {
+        setClip((current) => {
+            const next = [...current, cloneNode(node)];
+            return next.length > CLIP_LIMIT ? next.slice(next.length - CLIP_LIMIT) : next;
+        });
+    }, []);
 
     /** 从纸面上取下一个节点（源格子被搬空就删掉），返回新网格和删掉的行号。 */
     const takeNode = useCallback(
@@ -631,6 +678,75 @@ export default function App() {
             handleInsertCell(row, index, payload);
         },
         [rows, handleInsertCell, handleMoveCellTo],
+    );
+
+    /** 把拖过来的东西变成「剪切板里的一条」。从剪切板拖出来的是复制，从书写板拖过来的是移动。 */
+    const clipFromPayload = useCallback(
+        (payload: DropPayload): EditorNode | null => {
+            if (payload.word !== undefined) {
+                return dictionary.get(payload.word) === undefined
+                    ? null
+                    : { kind: 'word', word: payload.word };
+            }
+            if (payload.fn !== undefined) {
+                return wrapWith({ kind: 'empty' }, payload.fn);
+            }
+            if (payload.node !== undefined) {
+                if (payload.node.from === 'clip') {
+                    const node = clip[payload.node.col];
+                    return node === undefined ? null : cloneNode(node);
+                }
+                const taken = takeNode(payload.node);
+                if (taken === null) return null;
+                commit(taken.grid);
+                return taken.node;
+            }
+            if (payload.cell !== undefined) {
+                if (payload.cell.from === 'clip') {
+                    const node = clip[payload.cell.col];
+                    return node === undefined ? null : cloneNode(node);
+                }
+                const node = rows[payload.cell.row]?.[payload.cell.col];
+                if (node === undefined) return null;
+                const grid = rows.map((line) => [...line]);
+                grid[payload.cell.row].splice(payload.cell.col, 1);
+                if (grid[payload.cell.row].length === 0 && grid.length > 1) {
+                    grid.splice(payload.cell.row, 1);
+                }
+                commit(grid);
+                return node;
+            }
+            return null;
+        },
+        [clip, rows, commit, takeNode],
+    );
+
+    /** 拖到删除区：从书写板或剪切板里删掉。 */
+    const deleteByPayload = useCallback(
+        (payload: DropPayload) => {
+            if (payload.node !== undefined) {
+                if (payload.node.from === 'clip') {
+                    setClip((current) => current.filter((_, index) => index !== payload.node?.col));
+                    return;
+                }
+                const taken = takeNode(payload.node);
+                if (taken !== null) commit(taken.grid);
+                return;
+            }
+            if (payload.cell !== undefined) {
+                if (payload.cell.from === 'clip') {
+                    setClip((current) => current.filter((_, index) => index !== payload.cell?.col));
+                    return;
+                }
+                const grid = rows.map((line) => [...line]);
+                grid[payload.cell.row].splice(payload.cell.col, 1);
+                if (grid[payload.cell.row].length === 0 && grid.length > 1) {
+                    grid.splice(payload.cell.row, 1);
+                }
+                commit(grid);
+            }
+        },
+        [rows, commit, takeNode],
     );
 
     /* ---------- 选中路径上的编辑 ---------- */
@@ -989,6 +1105,12 @@ export default function App() {
                                         onInsertCell={handleInsertCell}
                                         onMoveCellTo={handleMoveCellTo}
                                         onBlankDrop={handleBlankDrop}
+                                        onCopyNode={(row, col, path) => {
+                                            const cell = rows[row]?.[col];
+                                            if (cell === undefined) return;
+                                            const node = nodeAtPath(cell, path);
+                                            if (node !== null) copyToClipboard(node);
+                                        }}
                                     />
 
                                     {selection !== null && selectedSubNode !== null ? (
@@ -1105,6 +1227,100 @@ export default function App() {
                                     </div>
                                 </div>
                             )}
+
+                            <div className="panel">
+                                <div className="panel-title">
+                                    <span>
+                                        剪切板
+                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                            {' '}
+                                            · {clip.length} 条
+                                        </Text>
+                                    </span>
+                                    <Space>
+                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                            拖出来是复制；从书写板拖过来是移动
+                                        </Text>
+                                        <Button
+                                            size="small"
+                                            disabled={clip.length === 0}
+                                            onClick={() => setClip([])}
+                                        >
+                                            清空
+                                        </Button>
+                                    </Space>
+                                </div>
+                                <div
+                                    className="clipboard-row"
+                                    onDragOver={(event) => event.preventDefault()}
+                                    onDrop={(event) => {
+                                        event.preventDefault();
+                                        const node = clipFromPayload(readPayload(event));
+                                        if (node !== null) {
+                                            setClip((current) => [...current, node]);
+                                        }
+                                    }}
+                                >
+                                    {clip.map((node, index) => (
+                                        <div className="clip-square" key={`${index}-${clip.length}`}>
+                                            <CellCanvas
+                                                node={node}
+                                                cellRef={{ row: 0, col: index }}
+                                                source="clip"
+                                                size={120}
+                                                selectedPath={null}
+                                                onSelect={() => undefined}
+                                                onDropAt={(path, payload) => {
+                                                    const incoming = clipFromPayload(payload);
+                                                    if (incoming === null) return;
+                                                    setClip((current) =>
+                                                        current.map((item, i) =>
+                                                            i === index
+                                                                ? updateAt(item, path, () => incoming)
+                                                                : item,
+                                                        ),
+                                                    );
+                                                }}
+                                                onDropRoot={(payload) => {
+                                                    const incoming = clipFromPayload(payload);
+                                                    if (incoming === null) return;
+                                                    setClip((current) =>
+                                                        current.map((item, i) =>
+                                                            i === index ? incoming : item,
+                                                        ),
+                                                    );
+                                                }}
+                                            />
+                                            <span
+                                                className="cell-close"
+                                                title="从剪切板移除"
+                                                onClick={() =>
+                                                    setClip((current) =>
+                                                        current.filter((_, i) => i !== index),
+                                                    )
+                                                }
+                                            >
+                                                ×
+                                            </span>
+                                        </div>
+                                    ))}
+                                    {clip.length === 0 ? (
+                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                            空——在书写板里悬停字/函数右上角的复制按钮，就能把它放进这里
+                                        </Text>
+                                    ) : null}
+                                </div>
+                                <div
+                                    className="trash-zone"
+                                    onDragOver={(event) => event.preventDefault()}
+                                    onDrop={(event) => {
+                                        event.preventDefault();
+                                        deleteByPayload(readPayload(event));
+                                    }}
+                                >
+                                    <DeleteOutlined /> 拖到这里删除
+                                </div>
+                            </div>
 
                             <div className="panel">
                                 <div className="panel-title">

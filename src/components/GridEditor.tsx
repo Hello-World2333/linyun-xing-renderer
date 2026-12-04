@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Tag } from 'antd';
+import { CopyOutlined } from '@ant-design/icons';
 import { dictionary } from '../data';
 import { layoutCell } from '../xing/layout';
 import { bounds } from '../xing/geometry';
@@ -168,12 +169,14 @@ export interface NodeRef {
     row: number;
     col: number;
     path: number[];
+    /** 从哪块纸拖出来的：board=书写板，clip=剪切板 */
+    from?: 'board' | 'clip';
 }
 
 export type DropPayload = {
     word?: string;
     fn?: string;
-    cell?: { row: number; col: number };
+    cell?: { row: number; col: number; from?: 'board' | 'clip' };
     node?: NodeRef;
 };
 
@@ -257,6 +260,10 @@ interface NodeBoxProps {
     cellRef: { row: number; col: number };
     /** 每个节点在 cell 坐标系里的字形（来自 layout，保证比例和线宽一致）。 */
     draws: Map<string, import('../xing/geometry').Shape>;
+    /** 这块纸是书写板还是剪切板。 */
+    source: 'board' | 'clip';
+    /** 悬停时点「复制」的回调（没有则不显示复制按钮）。 */
+    onCopy?: (path: number[]) => void;
 }
 
 function NodeBox({
@@ -275,6 +282,8 @@ function NodeBox({
     overlay = false,
     cellRef,
     draws,
+    source,
+    onCopy,
 }: NodeBoxProps) {
     const [hover, setHover] = useState(false);
     const key = pathKey(path);
@@ -328,7 +337,7 @@ function NodeBox({
             event.stopPropagation();
             event.dataTransfer.setData(
                 'text/xing-node',
-                JSON.stringify({ ...cellRef, path }),
+                JSON.stringify({ ...cellRef, path, from: source }),
             );
             event.dataTransfer.effectAllowed = 'move';
         },
@@ -401,6 +410,8 @@ function NodeBox({
                                   cellRef={cellRef}
                                   draws={draws}
                                   frameTops={frameTops}
+                                  source={source}
+                                  onCopy={onCopy}
                               />
                           );
                       })
@@ -426,6 +437,8 @@ function NodeBox({
                                   cellRef={cellRef}
                                   draws={draws}
                                   frameTops={frameTops}
+                                  source={source}
+                                  onCopy={onCopy}
                               />
                           );
                       })()
@@ -457,6 +470,18 @@ function NodeBox({
                 >
                     {title}
                 </div>
+            ) : null}
+            {onCopy !== undefined ? (
+                <span
+                    className="nbox-copy"
+                    title="复制到剪切板"
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        onCopy(path);
+                    }}
+                >
+                    <CopyOutlined />
+                </span>
             ) : null}
             {children}
         </div>
@@ -503,6 +528,8 @@ function NodeBox({
                         cellRef={cellRef}
                         draws={draws}
                         frameTops={frameTops}
+                        source={source}
+                        onCopy={onCopy}
                     />
                 ) : null}
                 {childB ? (
@@ -521,6 +548,8 @@ function NodeBox({
                         cellRef={cellRef}
                         draws={draws}
                         frameTops={frameTops}
+                        source={source}
+                        onCopy={onCopy}
                     />
                 ) : null}
             </>,
@@ -565,6 +594,8 @@ function NodeBox({
                     cellRef={cellRef}
                     draws={draws}
                     frameTops={frameTops}
+                    source={source}
+                    onCopy={onCopy}
                 />
             ) : null}
         </>,
@@ -575,6 +606,8 @@ function NodeBox({
 interface CellCanvasProps {
     node: EditorNode;
     cellRef: { row: number; col: number };
+    source: 'board' | 'clip';
+    onCopy?: (path: number[]) => void;
     selectedPath: number[] | null;
     onSelect: (path: number[]) => void;
     onDropAt: (path: number[], payload: DropPayload) => void;
@@ -586,6 +619,8 @@ interface CellCanvasProps {
 export function CellCanvas({
     node,
     cellRef,
+    source,
+    onCopy,
     selectedPath,
     onSelect,
     onDropAt,
@@ -674,6 +709,8 @@ export function CellCanvas({
                     cellRef={cellRef}
                     draws={draws}
                     frameTops={frameTops}
+                    source={source}
+                    onCopy={onCopy}
                 />
             </div>
         </div>
@@ -692,6 +729,7 @@ interface GridEditorProps {
     onAddRow: (payload?: DropPayload) => void;
     onDeleteCell: (row: number, col: number) => void;
     onInsertCell: (row: number, index: number, payload: DropPayload) => void;
+    onCopyNode: (row: number, col: number, path: number[]) => void;
     onMoveCellTo: (from: { row: number; col: number }, row: number, index: number) => void;
     onBlankDrop: (payload: DropPayload) => void;
 }
@@ -710,6 +748,7 @@ export function GridEditor({
     onInsertCell,
     onMoveCellTo,
     onBlankDrop,
+    onCopyNode,
 }: GridEditorProps) {
     const [hoverCell, setHoverCell] = useState<string | null>(null);
     const [hoverZone, setHoverZone] = useState<string | null>(null);
@@ -839,6 +878,8 @@ export function GridEditor({
                                 <CellCanvas
                                     node={cell}
                                     cellRef={{ row: rowIndex, col: colIndex }}
+                                    source="board"
+                                    onCopy={(path) => onCopyNode(rowIndex, colIndex, path)}
                                     selectedPath={isSelected ? (selection?.path ?? []) : null}
                                     onSelect={(path) => onSelectPath(rowIndex, colIndex, path)}
                                     onDropAt={(path, payload) =>
