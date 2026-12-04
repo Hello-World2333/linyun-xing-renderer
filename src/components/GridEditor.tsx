@@ -249,8 +249,8 @@ interface NodeBoxProps {
     /** 父节点在画布上的绝对像素位置（子节点坐标要减掉它）。 */
     originX: number;
     originY: number;
-    /** 父节点内容框的顶部像素位置，用来给标题栏错位。 */
-    parentTop?: number | null;
+    /** 每个函数节点「外框顶部」的像素位置（含标题栏，会撑开父框）。 */
+    frameTops: Map<string, number>;
     /** 只提供点选/拖放热区，不画字形和框（用于一元结构里已经被画进合成结果的那份）。 */
     overlay?: boolean;
     /** 这一格在纸面上的位置，拖动节点时要带上。 */
@@ -271,7 +271,7 @@ function NodeBox({
     depth,
     originX,
     originY,
-    parentTop = null,
+    frameTops,
     overlay = false,
     cellRef,
     draws,
@@ -283,18 +283,17 @@ function NodeBox({
     const contentWidth = Math.max(2, toPx(box.maxX, size) - absLeft);
     const contentHeight = Math.max(2, toPx(-box.minY, size) - absTop);
 
-    const pad = 0;
+    const isFunction = node.kind === 'bin' || node.kind === 'un' || node.kind === 'exp';
+    const contentBottom = toPx(-box.minY, size);
 
-    // 函数框带一个「窗口标题栏」，点它就能选中 / 拖动这个函数。
-    // 父子框顶部重合时（比如 ud 里套 oi），标题栏按层级往上错开，避免叠在一起。
-    const sameTopAsParent = parentTop !== null && Math.abs(absTop - parentTop) < 1.5;
-    const headOffset = HEADER_H * (sameTopAsParent ? depth + 1 : 1);
-    const frameLeft = absLeft - pad;
-    const frameTop = absTop - pad;
-    const left = frameLeft - originX;
-    const top = frameTop - originY;
-    const width = contentWidth + pad * 2;
-    const height = contentHeight + pad * 2;
+    // 函数外框的顶部：会向上撑开，把里层函数的标题栏一起包进来。
+    const ownFrameTop = isFunction ? (frameTops.get(key) ?? absTop - HEADER_H) : absTop;
+    const headAbove = Math.max(0, absTop - ownFrameTop);
+
+    const left = absLeft - originX;
+    const top = ownFrameTop - originY;
+    const width = contentWidth;
+    const height = Math.max(2, contentBottom - ownFrameTop);
     const selected = selectedPath !== null && pathKey(selectedPath) === key;
 
     const dropProps = {
@@ -346,7 +345,13 @@ function NodeBox({
             <div
                 className={`nbox nbox-overlay ${selected ? 'nbox-selected' : ''}`}
                 data-path={key === '' ? 'root' : key}
-                style={{ left, top, width, height, zIndex: 2 + depth }}
+                style={{
+                    left: absLeft - originX,
+                    top: absTop - originY,
+                    width: contentWidth,
+                    height: contentHeight,
+                    zIndex: 2 + depth,
+                }}
                 onClick={select}
                 {...dropProps}
                 {...dragProps}
@@ -367,12 +372,12 @@ function NodeBox({
                                   onSelect={onSelect}
                                   onDropAt={onDropAt}
                                   depth={depth + 1}
-                                  originX={frameLeft}
-                                  originY={frameTop}
-                                  parentTop={absTop}
+                                  originX={absLeft}
+                                  originY={ownFrameTop}
                                   overlay
                                   cellRef={cellRef}
                                   draws={draws}
+                                  frameTops={frameTops}
                               />
                           );
                       })
@@ -392,12 +397,12 @@ function NodeBox({
                                   onSelect={onSelect}
                                   onDropAt={onDropAt}
                                   depth={depth + 1}
-                                  originX={frameLeft}
-                                  originY={frameTop}
-                                  parentTop={absTop}
+                                  originX={absLeft}
+                                  originY={ownFrameTop}
                                   overlay
                                   cellRef={cellRef}
                                   draws={draws}
+                                  frameTops={frameTops}
                               />
                           );
                       })()
@@ -410,7 +415,6 @@ function NodeBox({
         className: string,
         children: React.ReactNode,
         title?: string,
-        titleOffset = HEADER_H,
     ) => (
         <div
             className={`nbox ${className} ${selected ? 'nbox-selected' : ''} ${
@@ -425,7 +429,7 @@ function NodeBox({
             {title !== undefined ? (
                 <div
                     className={`nbox-head ${selected ? 'nbox-head-selected' : ''}`}
-                    style={{ top: -titleOffset }}
+                    style={{ top: 0, height: HEADER_H }}
                     title={title}
                 >
                     {title}
@@ -469,11 +473,11 @@ function NodeBox({
                         onSelect={onSelect}
                         onDropAt={onDropAt}
                         depth={depth + 1}
-                        originX={frameLeft}
-                        originY={frameTop}
-                        parentTop={absTop}
+                        originX={absLeft}
+                        originY={ownFrameTop}
                         cellRef={cellRef}
                         draws={draws}
+                        frameTops={frameTops}
                     />
                 ) : null}
                 {childB ? (
@@ -487,16 +491,15 @@ function NodeBox({
                         onSelect={onSelect}
                         onDropAt={onDropAt}
                         depth={depth + 1}
-                        originX={frameLeft}
-                        originY={frameTop}
-                        parentTop={absTop}
+                        originX={absLeft}
+                        originY={ownFrameTop}
                         cellRef={cellRef}
                         draws={draws}
+                        frameTops={frameTops}
                     />
                 ) : null}
             </>,
             `${BIN_LABELS[node.op]}${node.mod ? ` · ${node.mod}` : ''}`,
-            headOffset,
         );
     }
 
@@ -508,7 +511,17 @@ function NodeBox({
         'nbox-fn nbox-unary',
         <>
             {shape !== null ? (
-                <PlacedGlyph shape={shape} width={contentWidth} height={contentHeight} />
+                <div
+                    style={{
+                        position: 'absolute',
+                        left: 0,
+                        top: headAbove,
+                        width: contentWidth,
+                        height: contentHeight,
+                    }}
+                >
+                    <PlacedGlyph shape={shape} width={contentWidth} height={contentHeight} />
+                </div>
             ) : null}
             {childBox ? (
                 <NodeBox
@@ -526,11 +539,11 @@ function NodeBox({
                     overlay
                     cellRef={cellRef}
                     draws={draws}
+                    frameTops={frameTops}
                 />
             ) : null}
         </>,
         node.kind === 'exp' ? `指数 +${node.power}` : UN_LABELS[node.op],
-        headOffset,
     );
 }
 
@@ -556,7 +569,49 @@ export function CellCanvas({
 }: CellCanvasProps) {
     const layout = useMemo(() => layoutCell(node, dictionary), [node]);
 
+    const pad = 16;
+    const inner = Math.max(40, size - pad * 2);
+
     const draws = useMemo(() => layout.draws, [layout]);
+
+    // 每个函数外框的顶部：向上撑开，把里层函数的标题栏包进去。
+    const frameTops = useMemo(() => {
+        const map = new Map<string, number>();
+        const contentTop = (path: number[]): number => {
+            if (path.length === 0) return toPx(-layout.frame.maxY, inner);
+            const box = layout.regions.find((region) => pathKey(region.path) === pathKey(path))?.box;
+            return box === undefined ? 0 : toPx(-box.maxY, inner);
+        };
+
+        const walk = (node: EditorNode, path: number[]): number => {
+            const key = pathKey(path);
+            const top = contentTop(path);
+            if (node.kind === 'bin') {
+                let highest = top;
+                const children: [EditorNode, number][] = [
+                    [node.a, 0],
+                    [node.b, 1],
+                ];
+                for (const [child, index] of children) {
+                    if (child.kind === 'bin' || child.kind === 'un' || child.kind === 'exp') {
+                        highest = Math.min(highest, walk(child, [...path, index]));
+                    }
+                }
+                const frameTop = highest - HEADER_H;
+                map.set(key, frameTop);
+                return frameTop;
+            }
+            if (node.kind === 'un' || node.kind === 'exp') {
+                const frameTop = top - HEADER_H;
+                map.set(key, frameTop);
+                return frameTop;
+            }
+            return top;
+        };
+
+        walk(node, []);
+        return map;
+    }, [layout, node, inner]);
 
     const boxes: Boxes = useMemo(() => {
         const map: Boxes = new Map();
@@ -565,9 +620,6 @@ export function CellCanvas({
     }, [layout]);
 
     const rootBox = layout.frame;
-
-    const pad = 16;
-    const inner = Math.max(40, size - pad * 2);
 
     return (
         <div
@@ -596,6 +648,7 @@ export function CellCanvas({
                     originY={0}
                     cellRef={cellRef}
                     draws={draws}
+                    frameTops={frameTops}
                 />
             </div>
         </div>
