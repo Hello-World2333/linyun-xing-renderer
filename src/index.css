@@ -527,7 +527,7 @@ body {
 
 .grid-row {
     display: flex;
-    gap: 10px;
+    gap: 4px;
     align-items: flex-start;
     flex-wrap: wrap;
 }
@@ -878,4 +878,72 @@ body {
 
 .cell-inner {
     position: absolute;
+}
+
+.nbox-overlay {
+    border: 1px dashed transparent;
+    border-radius: 6px;
+}
+
+.nbox-overlay:hover {
+    border-color: rgba(217, 179, 108, 0.45);
+}
+
+.nbox-padded {
+    background: rgba(217, 179, 108, 0.015);
+}
+
+/* ---------------- 格子之间的插入槽 ---------------- */
+
+.grid-cell-wrap {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+}
+
+.insert-zone {
+    width: 14px;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    flex: 0 0 14px;
+}
+
+.insert-line {
+    width: 2px;
+    height: 55%;
+    border-radius: 2px;
+    background: transparent;
+    transition: background 0.12s, height 0.12s;
+}
+
+.insert-zone:hover .insert-line,
+.insert-zone.insert-active .insert-line {
+    background: #d9b36c;
+    height: 85%;
+}
+
+.insert-tail {
+    cursor: copy;
+}
+
+/* 可拖动的节点 */
+.nbox[draggable='true'] {
+    cursor: grab;
+}
+
+.nbox[draggable='true']:active {
+    cursor: grabbing;
+}
+
+.grid-square,
+.cell-stage,
+.nbox {
+    user-select: none;
+}
+
+.cell-handle {
+    display: none;
 }

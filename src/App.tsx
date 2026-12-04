@@ -110,6 +110,17 @@ function rowsToDsl(rows: EditorNode[][]): string {
     return rows.map((row) => row.map(cellDsl).join(' ')).join(' line() ');
 }
 
+function nodeAtPath(root: EditorNode, path: number[]): EditorNode | null {
+    let node: EditorNode | null = root;
+    for (const index of path) {
+        if (node === null) return null;
+        if (node.kind === 'bin') node = index === 0 ? node.a : node.b;
+        else if (node.kind === 'un' || node.kind === 'exp') node = node.a;
+        else return null;
+    }
+    return node;
+}
+
 function initialRows(): EditorNode[][] {
     try {
         return rowsFromDsl(DEFAULT_DSL);
@@ -253,6 +264,27 @@ export default function App() {
         [rows, commit],
     );
 
+    const moveNode = useCallback(
+        (from: { row: number; col: number; path: number[] }, row: number, col: number, path: number[]) => {
+            const source = nodeAtPath(rows[from.row]?.[from.col] ?? { kind: 'empty' }, from.path);
+            if (source === null) return;
+            if (from.row === row && from.col === col) {
+                // 不能放进自己的子树里
+                if (path.length >= from.path.length && from.path.every((value, i) => path[i] === value)) {
+                    return;
+                }
+            }
+            const next = rows.map((line) => [...line]);
+            next[from.row][from.col] = updateAt(next[from.row][from.col], from.path, () => ({
+                kind: 'empty',
+            }));
+            next[row][col] = updateAt(next[row][col], path, () => source);
+            commit(next);
+            setSelection({ row, col, path });
+        },
+        [rows, commit],
+    );
+
     const applyPayloadAt = useCallback(
         (row: number, col: number, path: number[], payload: DropPayload): boolean => {
             if (payload.word !== undefined) {
@@ -268,9 +300,13 @@ export default function App() {
                 );
                 return true;
             }
+            if (payload.node !== undefined) {
+                moveNode(payload.node, row, col, path);
+                return true;
+            }
             return false;
         },
-        [updateCell],
+        [updateCell, moveNode],
     );
 
     const handleDropAt = useCallback(
@@ -327,6 +363,54 @@ export default function App() {
             }
         },
         [rows, commit, selection],
+    );
+
+    const handleInsertCell = useCallback(
+        (row: number, index: number, payload: DropPayload) => {
+            let cell: EditorNode = { kind: 'empty' };
+            if (payload.node !== undefined) {
+                const source = nodeAtPath(
+                    rows[payload.node.row]?.[payload.node.col] ?? { kind: 'empty' },
+                    payload.node.path,
+                );
+                if (source === null) return;
+                const next = rows.map((line) => [...line]);
+                next[payload.node.row][payload.node.col] = updateAt(
+                    next[payload.node.row][payload.node.col],
+                    payload.node.path,
+                    () => ({ kind: 'empty' }),
+                );
+                next[row].splice(index, 0, source);
+                commit(next);
+                setSelection({ row, col: index, path: [] });
+                return;
+            }
+            if (payload.word !== undefined && dictionary.get(payload.word) !== undefined) {
+                cell = { kind: 'word', word: payload.word };
+            } else if (payload.fn !== undefined) {
+                cell = wrapWith({ kind: 'empty' }, payload.fn);
+            }
+            const next = rows.map((line, r) =>
+                r === row ? [...line.slice(0, index), cell, ...line.slice(index)] : line,
+            );
+            commit(next);
+            setSelection({ row, col: index, path: [] });
+        },
+        [rows, commit],
+    );
+
+    const handleMoveCellTo = useCallback(
+        (from: { row: number; col: number }, row: number, index: number) => {
+            const moving = rows[from.row]?.[from.col];
+            if (moving === undefined) return;
+            const next = rows.map((line) => [...line]);
+            next[from.row].splice(from.col, 1);
+            const target = from.row === row && from.col < index ? index - 1 : index;
+            next[row].splice(Math.max(0, target), 0, moving);
+            commit(next);
+            setSelection({ row, col: Math.max(0, target), path: [] });
+        },
+        [rows, commit],
     );
 
     const handleMoveCell = useCallback(
@@ -595,6 +679,8 @@ export default function App() {
                                         onAddCell={handleAddCell}
                                         onAddRow={handleAddRow}
                                         onDeleteCell={handleDeleteCell}
+                                        onInsertCell={handleInsertCell}
+                                        onMoveCellTo={handleMoveCellTo}
                                     />
 
                                     {selection !== null && selectedSubNode !== null ? (

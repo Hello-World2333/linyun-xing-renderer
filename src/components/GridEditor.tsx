@@ -163,14 +163,27 @@ export function FunctionMenu() {
 
 const FN_MIME = 'text/xing-fn';
 
-export type DropPayload = { word?: string; fn?: string; cell?: { row: number; col: number } };
+export interface NodeRef {
+    row: number;
+    col: number;
+    path: number[];
+}
+
+export type DropPayload = {
+    word?: string;
+    fn?: string;
+    cell?: { row: number; col: number };
+    node?: NodeRef;
+};
 
 export function readPayload(event: React.DragEvent): DropPayload {
     const word = event.dataTransfer.getData('text/xing-word') || undefined;
     const fn = event.dataTransfer.getData('text/xing-fn') || undefined;
     const cellRaw = event.dataTransfer.getData('text/xing-cell');
     const cell = cellRaw ? (JSON.parse(cellRaw) as { row: number; col: number }) : undefined;
-    return { word, fn, cell };
+    const nodeRaw = event.dataTransfer.getData('text/xing-node');
+    const node = nodeRaw ? (JSON.parse(nodeRaw) as NodeRef) : undefined;
+    return { word, fn, cell, node };
 }
 
 
@@ -234,6 +247,10 @@ interface NodeBoxProps {
     /** 父节点在画布上的绝对像素位置（子节点坐标要减掉它）。 */
     originX: number;
     originY: number;
+    /** 只提供点选/拖放热区，不画字形和框（用于一元结构里已经被画进合成结果的那份）。 */
+    overlay?: boolean;
+    /** 这一格在纸面上的位置，拖动节点时要带上。 */
+    cellRef: { row: number; col: number };
 }
 
 function NodeBox({
@@ -248,15 +265,24 @@ function NodeBox({
     depth,
     originX,
     originY,
+    overlay = false,
+    cellRef,
 }: NodeBoxProps) {
     const [hover, setHover] = useState(false);
     const key = pathKey(path);
     const absLeft = toPx(box.minX, size);
     const absTop = toPx(-box.maxY, size);
-    const left = absLeft - originX;
-    const top = absTop - originY;
-    const width = Math.max(2, toPx(box.maxX, size) - absLeft);
-    const height = Math.max(2, toPx(-box.minY, size) - absTop);
+    const contentWidth = Math.max(2, toPx(box.maxX, size) - absLeft);
+    const contentHeight = Math.max(2, toPx(-box.minY, size) - absTop);
+
+    const isFunction = node.kind === 'bin' || node.kind === 'un' || node.kind === 'exp';
+    const pad = overlay || !isFunction ? 0 : 10;
+    const frameLeft = absLeft - pad;
+    const frameTop = absTop - pad;
+    const left = frameLeft - originX;
+    const top = frameTop - originY;
+    const width = contentWidth + pad * 2;
+    const height = contentHeight + pad * 2;
     const selected = selectedPath !== null && pathKey(selectedPath) === key;
     const isAncestor =
         selectedPath !== null &&
@@ -276,26 +302,109 @@ function NodeBox({
             event.stopPropagation();
             setHover(false);
             const payload = readPayload(event);
-            if (payload.word !== undefined || payload.fn !== undefined) {
+            if (
+                payload.word !== undefined ||
+                payload.fn !== undefined ||
+                payload.node !== undefined
+            ) {
                 onDropAt(path, payload);
             }
         },
     };
+
+    // 除了整格（path 为空）以外，节点自己可以直接拖动
+    const dragProps =
+        path.length === 0
+            ? {}
+            : {
+                  draggable: true,
+                  onDragStart: (event: React.DragEvent) => {
+                      event.stopPropagation();
+                      event.dataTransfer.setData(
+                          'text/xing-node',
+                          JSON.stringify({ ...cellRef, path }),
+                      );
+                      event.dataTransfer.effectAllowed = 'move';
+                  },
+                  onMouseDown: (event: React.MouseEvent) => event.stopPropagation(),
+              };
 
     const select = (event: React.MouseEvent) => {
         event.stopPropagation();
         onSelect(path);
     };
 
+    if (overlay) {
+        return (
+            <div
+                className={`nbox nbox-overlay ${selected ? 'nbox-selected' : ''}`}
+                data-path={key === '' ? 'root' : key}
+                style={{ left, top, width, height, zIndex: 2 + depth }}
+                onClick={select}
+                {...dropProps}
+                {...dragProps}
+            >
+                {node.kind === 'bin'
+                    ? [0, 1].map((index) => {
+                          const childBox = boxes.get(pathKey([...path, index]));
+                          if (!childBox) return null;
+                          return (
+                              <NodeBox
+                                  key={index}
+                                  node={index === 0 ? node.a : node.b}
+                                  path={[...path, index]}
+                                  box={childBox}
+                                  boxes={boxes}
+                                  size={size}
+                                  selectedPath={selectedPath}
+                                  onSelect={onSelect}
+                                  onDropAt={onDropAt}
+                                  depth={depth + 1}
+                                  originX={frameLeft}
+                                  originY={frameTop}
+                                  overlay
+                                  cellRef={cellRef}
+                              />
+                          );
+                      })
+                    : null}
+                {node.kind === 'un' || node.kind === 'exp'
+                    ? (() => {
+                          const childBox = boxes.get(pathKey([...path, 0]));
+                          if (!childBox) return null;
+                          return (
+                              <NodeBox
+                                  node={node.a}
+                                  path={[...path, 0]}
+                                  box={childBox}
+                                  boxes={boxes}
+                                  size={size}
+                                  selectedPath={selectedPath}
+                                  onSelect={onSelect}
+                                  onDropAt={onDropAt}
+                                  depth={depth + 1}
+                                  originX={frameLeft}
+                                  originY={frameTop}
+                                  overlay
+                                  cellRef={cellRef}
+                              />
+                          );
+                      })()
+                    : null}
+            </div>
+        );
+    }
+
     const shell = (className: string, children: React.ReactNode, extra?: React.ReactNode) => (
         <div
             className={`nbox ${className} ${selected ? 'nbox-selected' : ''} ${
                 hover ? 'nbox-hover' : ''
-            }`}
+            }${pad > 0 ? ' nbox-padded' : ''}`}
             data-path={key === '' ? 'root' : key}
             style={{ left, top, width, height, zIndex: 2 + depth }}
             onClick={select}
             {...dropProps}
+            {...dragProps}
         >
             {extra}
             {children}
@@ -333,8 +442,9 @@ function NodeBox({
                         onSelect={onSelect}
                         onDropAt={onDropAt}
                         depth={depth + 1}
-                        originX={absLeft}
-                        originY={absTop}
+                        originX={frameLeft}
+                        originY={frameTop}
+                        cellRef={cellRef}
                     />
                 ) : null}
                 {childB ? (
@@ -348,13 +458,14 @@ function NodeBox({
                         onSelect={onSelect}
                         onDropAt={onDropAt}
                         depth={depth + 1}
-                        originX={absLeft}
-                        originY={absTop}
+                        originX={frameLeft}
+                        originY={frameTop}
+                        cellRef={cellRef}
                     />
                 ) : null}
             </>,
             showLabel ? (
-                <span className="nbox-label" style={{ left: 3, top: -9 + depth * 11 }}>
+                <span className="nbox-label" style={{ left: 4, top: 2 + depth * 11 }}>
                     {BIN_LABELS[node.op]}
                     {node.mod ? ` · ${node.mod}` : ''}
                 </span>
@@ -381,13 +492,15 @@ function NodeBox({
                     onSelect={onSelect}
                     onDropAt={onDropAt}
                     depth={depth + 1}
-                    originX={absLeft}
-                    originY={absTop}
+                    originX={frameLeft}
+                    originY={frameTop}
+                    overlay
+                    cellRef={cellRef}
                 />
             ) : null}
         </>,
         showLabel ? (
-            <span className="nbox-label" style={{ left: 3, top: -9 + depth * 11 }}>
+            <span className="nbox-label" style={{ left: 4, top: 2 + depth * 11 }}>
                 {node.kind === 'exp' ? `指数 ${node.power}` : UN_LABELS[node.op]}
             </span>
         ) : null,
@@ -396,6 +509,7 @@ function NodeBox({
 
 interface CellCanvasProps {
     node: EditorNode;
+    cellRef: { row: number; col: number };
     selectedPath: number[] | null;
     onSelect: (path: number[]) => void;
     onDropAt: (path: number[], payload: DropPayload) => void;
@@ -406,6 +520,7 @@ interface CellCanvasProps {
 /** 一个格子的结构画布：字形按最终位置摆放，函数画成框，空位按真实尺寸留白。 */
 export function CellCanvas({
     node,
+    cellRef,
     selectedPath,
     onSelect,
     onDropAt,
@@ -450,6 +565,7 @@ export function CellCanvas({
                     depth={0}
                     originX={0}
                     originY={0}
+                    cellRef={cellRef}
                 />
             </div>
         </div>
@@ -467,6 +583,8 @@ interface GridEditorProps {
     onAddCell: (row: number, payload?: DropPayload) => void;
     onAddRow: (payload?: DropPayload) => void;
     onDeleteCell: (row: number, col: number) => void;
+    onInsertCell: (row: number, index: number, payload: DropPayload) => void;
+    onMoveCellTo: (from: { row: number; col: number }, row: number, index: number) => void;
 }
 
 export function GridEditor({
@@ -480,8 +598,11 @@ export function GridEditor({
     onAddCell,
     onAddRow,
     onDeleteCell,
+    onInsertCell,
+    onMoveCellTo,
 }: GridEditorProps) {
     const [hoverCell, setHoverCell] = useState<string | null>(null);
+    const [hoverZone, setHoverZone] = useState<string | null>(null);
 
     const acceptDrop = (event: React.DragEvent, action: (payload: DropPayload) => void) => {
         event.preventDefault();
@@ -498,12 +619,43 @@ export function GridEditor({
                     {row.map((cell, colIndex) => {
                         const key = `${rowIndex}-${colIndex}`;
                         const isSelected = selection?.row === rowIndex && selection?.col === colIndex;
+                        const zone = `${rowIndex}:${colIndex}`;
                         return (
+                            <div className="grid-cell-wrap" key={key}>
                             <div
-                                key={key}
+                                className={`insert-zone ${hoverZone === zone ? 'insert-active' : ''}`}
+                                title="拖到这里插入"
+                                onDragOver={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    setHoverZone(zone);
+                                }}
+                                onDragLeave={() => setHoverZone(null)}
+                                onDrop={(event) =>
+                                    acceptDrop(event, (payload) => {
+                                        setHoverZone(null);
+                                        if (payload.cell) {
+                                            onMoveCellTo(payload.cell, rowIndex, colIndex);
+                                        } else {
+                                            onInsertCell(rowIndex, colIndex, payload);
+                                        }
+                                    })
+                                }
+                            >
+                                <span className="insert-line" />
+                            </div>
+                            <div
                                 className={`grid-square ${isSelected ? 'grid-square-selected' : ''} ${
                                     hoverCell === key ? 'grid-square-hover' : ''
                                 }`}
+                                draggable
+                                onDragStart={(event) => {
+                                    event.dataTransfer.setData(
+                                        'text/xing-cell',
+                                        JSON.stringify({ row: rowIndex, col: colIndex }),
+                                    );
+                                    event.dataTransfer.effectAllowed = 'move';
+                                }}
                                 onClick={() => onSelectCell(rowIndex, colIndex)}
                                 onDragOver={(event) => {
                                     event.preventDefault();
@@ -522,6 +674,7 @@ export function GridEditor({
                             >
                                 <CellCanvas
                                     node={cell}
+                                    cellRef={{ row: rowIndex, col: colIndex }}
                                     selectedPath={isSelected ? (selection?.path ?? []) : null}
                                     onSelect={(path) => onSelectPath(rowIndex, colIndex, path)}
                                     onDropAt={(path, payload) =>
@@ -529,20 +682,6 @@ export function GridEditor({
                                     }
                                     onDropRoot={(payload) => onDropCell(rowIndex, colIndex, payload)}
                                 />
-                                <span
-                                    className="cell-handle"
-                                    draggable
-                                    title="拖动这一格"
-                                    onDragStart={(event) => {
-                                        event.dataTransfer.setData(
-                                            'text/xing-cell',
-                                            JSON.stringify({ row: rowIndex, col: colIndex }),
-                                        );
-                                        event.dataTransfer.effectAllowed = 'move';
-                                    }}
-                                >
-                                    ⠿
-                                </span>
                                 <span
                                     className="cell-close"
                                     title="删除这一格"
@@ -554,8 +693,32 @@ export function GridEditor({
                                     ×
                                 </span>
                             </div>
+                            </div>
                         );
                     })}
+
+                    <div
+                        className={`insert-zone insert-tail ${hoverZone === `${rowIndex}:end` ? 'insert-active' : ''}`}
+                        title="拖到这里插到行尾"
+                        onDragOver={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setHoverZone(`${rowIndex}:end`);
+                        }}
+                        onDragLeave={() => setHoverZone(null)}
+                        onDrop={(event) =>
+                            acceptDrop(event, (payload) => {
+                                setHoverZone(null);
+                                if (payload.cell) {
+                                    onMoveCellTo(payload.cell, rowIndex, rows[rowIndex].length);
+                                } else {
+                                    onInsertCell(rowIndex, rows[rowIndex].length, payload);
+                                }
+                            })
+                        }
+                    >
+                        <span className="insert-line" />
+                    </div>
 
                     <div
                         className="grid-add"
@@ -581,9 +744,9 @@ export function GridEditor({
             </div>
 
             <div className="grid-hint">
-                <Tag color="default">拖动格子角落的 ⠿ 排序 / 插入</Tag>
+                <Tag color="default">直接拖整个字排序 / 插入；拖函数框可以把部件挪到别处</Tag>
                 <Tag color="default">拖到右侧 ＋ 加一格，拖到底部 ＋ 加一行</Tag>
-                <Tag color="default">点字形里的框选部件，拖字/函数进去替换</Tag>
+                <Tag color="default">格子之间的竖线是插入位，拖到那里会插进去</Tag>
             </div>
         </div>
     );
