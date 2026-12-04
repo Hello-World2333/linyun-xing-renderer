@@ -1188,3 +1188,16 @@ body {
     font-size: 10px;
     color: #7c7c88;
 }
+
+.hw-pad {
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+
+/* 手写时全局禁止选中文字/按钮，避免从下往上画时选中下面的东西 */
+body.hw-drawing,
+body.hw-drawing * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+}

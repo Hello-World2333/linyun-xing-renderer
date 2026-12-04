@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Empty, Modal, Progress, Space, Typography } from 'antd';
 import { DeleteOutlined, SearchOutlined } from '@ant-design/icons';
 import { WORDS } from '../data';
@@ -83,6 +83,21 @@ function snapTo8(stroke: Vec2[]): Vec2[] {
     return out.length > 1 ? out : stroke;
 }
 
+/** 实时预览：从这一笔的起点直接吸到当前鼠标位置（8 个方向之一）。 */
+function liveSegment(start: Vec2, current: Vec2): Vec2[] {
+    const dx = current[0] - start[0];
+    const dy = current[1] - start[1];
+    const length = Math.hypot(dx, dy);
+    if (length < 2) return [start];
+
+    const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+    const ux = Math.cos(angle);
+    const uy = Math.sin(angle);
+    const projected = dx * ux + dy * uy;
+
+    return [start, [start[0] + ux * projected, start[1] + uy * projected]];
+}
+
 interface Hit {
     word: string;
     zh: string;
@@ -114,6 +129,15 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
         setDrawing(null);
         setHits(null);
     };
+
+    // 一打开就清空，避免弹窗动画期间还看到上一次的笔迹和结果
+    useEffect(() => {
+        if (open) {
+            setStrokes([]);
+            setDrawing(null);
+            setHits(null);
+        }
+    }, [open]);
 
     const finish = (all: Vec2[][]) => {
         const inkPoints = all.reduce((sum, stroke) => sum + stroke.length, 0);
@@ -157,12 +181,13 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
             )
             .join(' ');
 
-    const rawPath = useMemo(
-        () => toPath(drawing === null ? strokes : [...strokes, drawing]),
-        [strokes, drawing],
-    );
-    // 吸附到 8 个方向之后画成亮色，让用户看到实际拿去匹配的形状
-    const snappedPath = useMemo(() => toPath(strokes.map(snapTo8)), [strokes]);
+    // 已完成的笔画：吸附后的形状
+    const donePath = useMemo(() => toPath(strokes.map(snapTo8)), [strokes]);
+    // 正在画的这一笔：实时从起点吸到当前点
+    const livePath = useMemo(() => {
+        if (drawing === null || drawing.length === 0) return '';
+        return toPath([liveSegment(drawing[0], drawing[drawing.length - 1])]);
+    }, [drawing]);
 
     return (
         <Modal
@@ -171,9 +196,7 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
             footer={null}
             width={760}
             title="手写搜索"
-            afterOpenChange={(value) => {
-                if (value) reset();
-            }}
+
         >
             <Text type="secondary" style={{ fontSize: 12 }}>
                 用鼠标/触控笔在这里写一个兴语字，按形状相似度从 1419 个词里找最接近的。
@@ -194,7 +217,9 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                     cursor: 'crosshair',
                 }}
                 onPointerDown={(event) => {
+                    event.preventDefault();
                     event.currentTarget.setPointerCapture(event.pointerId);
+                    document.body.classList.add('hw-drawing');
                     setDrawing([toLocal(event)]);
                 }}
                 onPointerMove={(event) => {
@@ -202,30 +227,32 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                     setDrawing([...drawing, toLocal(event)]);
                 }}
                 onPointerUp={() => {
+                    document.body.classList.remove('hw-drawing');
                     if (drawing === null) return;
                     const next = [...strokes, drawing];
                     setStrokes(next);
                     setDrawing(null);
                     finish(next);
                 }}
-                onPointerLeave={() => {
-                    if (drawing === null) return;
-                    const next = [...strokes, drawing];
-                    setStrokes(next);
+                onPointerCancel={() => {
+                    document.body.classList.remove('hw-drawing');
                     setDrawing(null);
-                    finish(next);
+                }}
+                onPointerLeave={() => {
+                    // 有 pointer capture 时一般不会触发；保险起见不在这里结束笔画，
+                    // 避免从下往上画时手滑出画板就断笔。
                 }}
             >
                 <path
-                    d={rawPath}
+                    d={donePath}
                     fill="none"
-                    stroke="rgba(255,230,179,0.25)"
-                    strokeWidth={4}
+                    stroke="#FFE6B3"
+                    strokeWidth={3.5}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                 />
                 <path
-                    d={snappedPath}
+                    d={livePath}
                     fill="none"
                     stroke="#FFE6B3"
                     strokeWidth={3.5}
