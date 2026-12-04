@@ -220,72 +220,96 @@ function resolveSpace(flags: string): number {
     return space;
 }
 
-function composeLeftRight(left: Shape, right: Shape, flags: string): Shape {
-    const space = resolveSpace(flags);
-    const [leftW, leftH] = extents(left);
-    const [rightW, rightH] = extents(right);
 
-    const forceSize = flags.includes('=');
-    const leftLarge = flags.includes('l');
-    const rightLarge = flags.includes('r');
 
-    let rate: number;
-    let boxHeightLeft = 1;
-    let boxHeightRight = 1;
 
-    if (forceSize || leftLarge || rightLarge) {
-        rate = leftLarge ? 0.65 : rightLarge ? 0.35 : 0.5;
-    } else {
-        const aspectLeft = leftW / leftH;
-        const aspectRight = rightW / rightH;
-        rate = aspectLeft / (aspectLeft + aspectRight);
-        boxHeightLeft = Math.min((rate / leftW) * leftH, 1);
-        boxHeightRight = Math.min(((1 - rate) / rightW) * rightH, 1);
-    }
-
-    const widthLeft = rate * (1 - space);
-    const widthRight = (1 - rate) * (1 - space);
-
-    return normalize([
-        ...scaleTo(left, leftW, leftH, widthLeft, boxHeightLeft, -0.5 + widthLeft / 2, 0),
-        ...scaleTo(right, rightW, rightH, widthRight, boxHeightRight, 0.5 - widthRight / 2, 0),
-    ]);
+/** 合成结果：整体字形 + 两个部件在合成坐标系里的实际位置。 */
+export interface Placed {
+    shape: Shape;
+    a: Shape;
+    b: Shape;
 }
 
-function composeUpDown(up: Shape, down: Shape, flags: string): Shape {
-    const space = resolveSpace(flags);
-    const [upW, upH] = extents(up);
-    const [downW, downH] = extents(down);
-
-    const forceSize = flags.includes('=');
-    const upLarge = flags.includes('l');
-    const downLarge = flags.includes('r');
-
-    let rate: number;
-    let boxWidth = 1;
-
-    if (forceSize || upLarge || downLarge) {
-        rate = upLarge ? 0.65 : downLarge ? 0.35 : 0.5;
-    } else {
-        const aspectUp = upH / upW;
-        const aspectDown = downH / downW;
-        rate = aspectUp / (aspectUp + aspectDown);
-        boxWidth = Math.min((rate / upH) * upW, 1);
-    }
-
-    const heightUp = rate * (1 - space);
-    const heightDown = (1 - rate) * (1 - space);
-
-    return normalize([
-        ...scaleTo(up, upW, upH, boxWidth, heightUp, 0, 0.5 - heightUp / 2),
-        ...scaleTo(down, downW, downH, boxWidth, heightDown, 0, -0.5 + heightDown / 2),
-    ]);
+/** 用同一个变换把一组形状归一化到「最大半径 = 1」。 */
+function normalizeGroup(shapes: Shape[]): Shape[] {
+    const all: Shape = [];
+    for (const shape of shapes) all.push(...shape);
+    const box = bounds(all);
+    const scale = Math.max(Math.max(box.maxX - box.minX, MIN_BOX), Math.max(box.maxY - box.minY, MIN_BOX)) / 2;
+    const cx = (box.minX + box.maxX) / 2;
+    const cy = (box.minY + box.maxY) / 2;
+    return shapes.map((shape) =>
+        shape.map((stroke) =>
+            stroke.map(([x, y]) => [(x - cx) / scale, (y - cy) / scale] as Vec2),
+        ),
+    );
 }
 
-function composeInside(outer: Shape, inner: Shape, relation: BinOp, flags: string): Shape {
-    const [outerW, outerH] = extents(outer);
-    const [innerW, innerH] = extents(inner);
+/**
+ * 与 `compose` 相同，但额外返回两个部件各自落在哪里，供编辑器计算空位/命中区。
+ *
+ * 返回的 a/b 与整字在同一个坐标系里（lr/ud 已随整字归一化，其它结构保持原样）。
+ */
+export function composePlaced(left: Shape, right: Shape, relation: BinOp, flags = ''): Placed {
+    const a = normalize(left);
+    const b = normalize(right);
 
+    if (relation === 'lr' || relation === 'ud') {
+        const space = resolveSpace(flags);
+        const [aw, ah] = extents(a);
+        const [bw, bh] = extents(b);
+
+        const forceSize = flags.includes('=');
+        const firstLarge = flags.includes('l');
+        const secondLarge = flags.includes('r');
+
+        let rate: number;
+        let boxA = 1;
+        let boxB = 1;
+        let placedA: Shape;
+        let placedB: Shape;
+
+        if (relation === 'lr') {
+            if (forceSize || firstLarge || secondLarge) {
+                rate = firstLarge ? 0.65 : secondLarge ? 0.35 : 0.5;
+            } else {
+                const aspectA = aw / ah;
+                const aspectB = bw / bh;
+                rate = aspectA / (aspectA + aspectB);
+                boxA = Math.min((rate / aw) * ah, 1);
+                boxB = Math.min(((1 - rate) / bw) * bh, 1);
+            }
+            const widthA = rate * (1 - space);
+            const widthB = (1 - rate) * (1 - space);
+            placedA = scaleTo(a, aw, ah, widthA, boxA, -0.5 + widthA / 2, 0);
+            placedB = scaleTo(b, bw, bh, widthB, boxB, 0.5 - widthB / 2, 0);
+        } else {
+            if (forceSize || firstLarge || secondLarge) {
+                rate = firstLarge ? 0.65 : secondLarge ? 0.35 : 0.5;
+            } else {
+                const aspectA = ah / aw;
+                const aspectB = bh / bw;
+                rate = aspectA / (aspectA + aspectB);
+                boxA = Math.min((rate / ah) * aw, 1);
+                boxB = boxA;
+            }
+            const heightA = rate * (1 - space);
+            const heightB = (1 - rate) * (1 - space);
+            placedA = scaleTo(a, aw, ah, boxA, heightA, 0, 0.5 - heightA / 2);
+            placedB = scaleTo(b, bw, bh, boxB, heightB, 0, -0.5 + heightB / 2);
+        }
+
+        const [shape, na, nb] = normalizeGroup([
+            [...placedA, ...placedB],
+            placedA,
+            placedB,
+        ]);
+        return { shape, a: na, b: nb };
+    }
+
+    // 内嵌 / 重叠 / 外挂
+    const [aw, ah] = extents(a);
+    const [bw, bh] = extents(b);
     const rate =
         relation === 'over'
             ? 1
@@ -301,25 +325,15 @@ function composeInside(outer: Shape, inner: Shape, relation: BinOp, flags: strin
     const shift = (1 - rate) / 2;
     const drop = flags.includes('x') ? -TINY_DROP : 0;
 
-    return [
-        ...scaleTo(outer, outerW, outerH, 1, 1, 0, 0),
-        ...scaleTo(inner, innerW, innerH, rate, rate, dirX * shift, dirY * shift + drop),
-    ];
+    const placedA = scaleTo(a, aw, ah, 1, 1, 0, 0);
+    const placedB = scaleTo(b, bw, bh, rate, rate, dirX * shift, dirY * shift + drop);
+
+    return { shape: [...placedA, ...placedB], a: placedA, b: placedB };
 }
 
 /** 两个部件按结构关系合成（flags 是游戏里的修饰符串，例如 "="、"l"、"+"）。 */
 export function compose(left: Shape, right: Shape, relation: BinOp, flags = ''): Shape {
-    const a = normalize(left);
-    const b = normalize(right);
-
-    switch (relation) {
-        case 'lr':
-            return composeLeftRight(a, b, flags);
-        case 'ud':
-            return composeUpDown(a, b, flags);
-        default:
-            return composeInside(a, b, relation, flags);
-    }
+    return composePlaced(left, right, relation, flags).shape;
 }
 
 /* ================================================================== *

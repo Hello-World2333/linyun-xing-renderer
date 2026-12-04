@@ -509,3 +509,247 @@ body {
     color: #6f6f7c;
     font-size: 12px;
 }
+
+/* ---------------- 网格编辑器 ---------------- */
+
+.fn-menu-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.grid-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.grid-row {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+}
+
+.grid-cell {
+    border: 1px solid #26262e;
+    border-radius: 10px;
+    padding: 6px;
+    background: #121217;
+}
+
+.grid-cell-selected {
+    border-color: #d9b36c;
+    box-shadow: 0 0 0 1px rgba(217, 179, 108, 0.35);
+}
+
+.grid-cell-hover {
+    border-color: #d9b36c;
+    background: #1a1a21;
+}
+
+.grid-cell-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+.cell-drag {
+    cursor: grab;
+    color: #8a8a96;
+    user-select: none;
+    padding: 0 4px;
+}
+
+.cell-drag:active {
+    cursor: grabbing;
+}
+
+.cell-canvas {
+    position: relative;
+    background: #0d0d10;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.cell-empty {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #6f6f7c;
+    font-size: 12px;
+    border: 1px dashed #3a3a46;
+    border-radius: 8px;
+}
+
+.grid-add {
+    align-self: stretch;
+    min-width: 52px;
+    min-height: 96px;
+    border: 1px dashed #3a3a46;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #6f6f7c;
+    cursor: pointer;
+    font-size: 18px;
+}
+
+.grid-add:hover,
+.grid-add-row:hover {
+    border-color: #d9b36c;
+    color: #d9b36c;
+}
+
+.grid-add-row {
+    border: 1px dashed #3a3a46;
+    border-radius: 10px;
+    padding: 10px;
+    text-align: center;
+    color: #6f6f7c;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.grid-hint {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.selection-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #23232b;
+    flex-wrap: wrap;
+}
+
+.render-paper {
+    border-radius: 10px;
+    padding: 16px;
+    overflow: auto;
+    border: 1px solid #26262e;
+}
+
+.render-view {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.render-row {
+    display: flex;
+    gap: 2px;
+}
+
+.render-cell {
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    line-height: 0;
+}
+
+.render-cell:hover {
+    border-color: #3a3a46;
+}
+
+.render-cell-selected {
+    border-color: #d9b36c;
+    background: rgba(217, 179, 108, 0.06);
+}
+
+/* ---------------- 字典卡片 ---------------- */
+
+.entry-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.entry-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 8px 6px 10px;
+    border: 1px solid #26262e;
+    border-radius: 10px;
+    background: #121217;
+    cursor: pointer;
+}
+
+.entry-card:hover {
+    border-color: #d9b36c;
+}
+
+.entry-card-glyph {
+    border-radius: 6px;
+    padding: 2px;
+    line-height: 0;
+}
+
+.entry-card-zh {
+    font-size: 13px;
+    color: #e8e2d4;
+    text-align: center;
+    line-height: 1.25;
+}
+
+.entry-card-en {
+    font-size: 10px;
+    color: #7c7c88;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.entry-card-score {
+    width: 70%;
+    margin-top: 2px;
+}
+
+.entry-card-use {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    font-size: 12px;
+}
+
+.exact-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid #2f2f3a;
+    border-radius: 12px;
+    background: #121217;
+}
+
+.exact-title {
+    font-size: 18px;
+    font-weight: 600;
+    color: #ffe6b3;
+}
+
+.exact-gloss {
+    font-size: 13px;
+    color: #b9b3a5;
+    text-align: center;
+    line-height: 1.5;
+}

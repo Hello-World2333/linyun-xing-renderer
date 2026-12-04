@@ -6,6 +6,7 @@ import {
     ConfigProvider,
     Input,
     Segmented,
+    Select,
     Space,
     Tag,
     Tooltip,
@@ -24,31 +25,63 @@ import {
     evalNode,
     nodeFromWord,
     nodeKey,
+    nodeToDsl,
     parseDsl,
     type Node,
 } from './xing/dsl';
 import {
     evalEditor,
     fromNode,
-    sentenceFromNodes,
-    sentenceToDsl,
-    splitRows,
     toNode,
     updateAt,
     type EditorNode,
-    type EditorSentence,
 } from './xing/editor';
-import { normalize, type Shape } from './xing/geometry';
+import { normalize, MODIFIER_FLAGS, type BinOp, type Modifier, type Shape } from './xing/geometry';
 import { makeSignature, similarity, type Signature } from './xing/signature';
 import { shapeToSvg } from './xing/render';
-import { Glyph } from './components/Glyph';
 import { Palette } from './components/Palette';
-import { Composer } from './components/Composer';
+import { FunctionMenu, GridEditor, RenderView, type DropPayload } from './components/GridEditor';
 import { DictionaryPanel, HelpDrawer, WordDrawer, type MatchResult } from './components/Dictionary';
+import { MODIFIER_LABELS } from './components/labels';
 
 const { Text } = Typography;
 
 const DEFAULT_DSL = 'ud(oi(head loop tiny) think)';
+
+/** 本地自动保存的键；改了数据结构就换版本号。 */
+const STORAGE_KEY = 'linyun-xing-renderer.grid.v1';
+
+const isEditorNode = (value: unknown): value is EditorNode => {
+    if (value === null || typeof value !== 'object') return false;
+    const kind = (value as { kind?: unknown }).kind;
+    return kind === 'word' || kind === 'empty' || kind === 'bin' || kind === 'un' || kind === 'exp';
+};
+
+function loadStoredRows(): EditorNode[][] | null {
+    try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw === null) return null;
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed) || parsed.length === 0) return null;
+        const rows: EditorNode[][] = [];
+        for (const row of parsed) {
+            if (!Array.isArray(row) || row.length === 0) return null;
+            if (!row.every(isEditorNode)) return null;
+            rows.push(row as EditorNode[]);
+        }
+        return rows;
+    } catch {
+        return null;
+    }
+}
+
+function saveRows(rows: EditorNode[][]): void {
+    try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
+    } catch {
+        /* 隐私模式 / 配额满：忽略即可 */
+    }
+}
 
 const THEMES = {
     ink: { bg: '#0d0d10', fg: '#FFE6B3' },
@@ -56,26 +89,61 @@ const THEMES = {
 } as const;
 
 type ThemeName = keyof typeof THEMES;
+type Selection = { row: number; col: number; path: number[] };
 
-function initialCells(): EditorSentence {
+function rowsFromDsl(text: string): EditorNode[][] {
+    const nodes = parseDsl(text, dictionary);
+    const rows: EditorNode[][] = [[]];
+    for (const node of nodes) {
+        if (node.kind === 'line') rows.push([]);
+        else rows[rows.length - 1].push(node.kind === 'blank' ? { kind: 'empty' } : fromNode(node));
+    }
+    return rows;
+}
+
+function cellDsl(cell: EditorNode): string {
+    const node = toNode(cell);
+    return node === null ? '|' : nodeToDsl(node);
+}
+
+function rowsToDsl(rows: EditorNode[][]): string {
+    return rows.map((row) => row.map(cellDsl).join(' ')).join(' line() ');
+}
+
+function initialRows(): EditorNode[][] {
     try {
-        return sentenceFromNodes(parseDsl(DEFAULT_DSL, dictionary));
+        return rowsFromDsl(DEFAULT_DSL);
     } catch {
-        return [{ kind: 'empty' }];
+        return [[{ kind: 'empty' }]];
     }
 }
 
 export default function App() {
-    const [cells, setCells] = useState<EditorSentence>(initialCells);
-    const [selected, setSelected] = useState(0);
-    const [dsl, setDsl] = useState(DEFAULT_DSL);
+    const [rows, setRows] = useState<EditorNode[][]>(() => loadStoredRows() ?? initialRows());
+    const [selection, setSelection] = useState<Selection | null>({ row: 0, col: 0, path: [] });
+    const [view, setView] = useState<'edit' | 'render'>('edit');
+    const [dsl, setDsl] = useState(() => rowsToDsl(loadStoredRows() ?? initialRows()));
+    const [saved, setSaved] = useState(false);
     const [dslError, setDslError] = useState<DslError | null>(null);
+    const [incomplete, setIncomplete] = useState(
+        () => !(loadStoredRows() ?? initialRows()).every((row) => row.every((cell) => toNode(cell) !== null)),
+    );
     const [themeName, setThemeName] = useState<ThemeName>('ink');
     const [recent, setRecent] = useState<string[]>([]);
     const [drawerWord, setDrawerWord] = useState<string | null>(null);
     const [helpOpen, setHelpOpen] = useState(false);
     const [index, setIndex] = useState<Map<string, Signature> | null>(null);
     const [progress, setProgress] = useState(0);
+
+    /* ---------- 自动保存到浏览器 ---------- */
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            saveRows(rows);
+            setSaved(true);
+            window.setTimeout(() => setSaved(false), 1200);
+        }, 250);
+        return () => window.clearTimeout(timer);
+    }, [rows]);
 
     /* ---------- 字形索引 ---------- */
     useEffect(() => {
@@ -106,7 +174,8 @@ export default function App() {
     }, []);
 
     /* ---------- 选中格子的字形与匹配 ---------- */
-    const selectedCell = cells[selected] ?? null;
+    const selectedCell =
+        selection !== null ? (rows[selection.row]?.[selection.col] ?? null) : null;
     const selectedNode = useMemo<Node | null>(
         () => (selectedCell === null || selectedCell.kind === 'line' ? null : toNode(selectedCell)),
         [selectedCell],
@@ -165,108 +234,220 @@ export default function App() {
         return { exact, structural, similar };
     }, [index, selectedShape, selectedNode]);
 
-    /* ---------- 编辑 ---------- */
-    const applyCells = useCallback((next: EditorSentence) => {
-        setCells(next);
-        setDsl(sentenceToDsl(next));
+    /* ---------- 网格操作 ---------- */
+    const commit = useCallback((next: EditorNode[][]) => {
+        setRows(next);
         setDslError(null);
+        const complete = next.every((row) => row.every((cell) => toNode(cell) !== null));
+        setIncomplete(!complete);
+        if (complete) setDsl(rowsToDsl(next));
+    }, []);
 
-        const glyphIndices = next
-            .map((cell, cellIndex) => (cell.kind === 'line' ? -1 : cellIndex))
-            .filter((cellIndex) => cellIndex >= 0);
-        if (glyphIndices.length === 0) {
-            setSelected(-1);
-        } else if (!glyphIndices.includes(selected)) {
-            setSelected(glyphIndices[glyphIndices.length - 1]);
-        }
-    }, [selected]);
-
-    const handleDslChange = useCallback((value: string) => {
-        setDsl(value);
-        try {
-            const nodes = parseDsl(value, dictionary);
-            const next = sentenceFromNodes(nodes);
-            setCells(next);
-            setDslError(null);
-            const glyphIndices = next
-                .map((cell, cellIndex) => (cell.kind === 'line' ? -1 : cellIndex))
-                .filter((cellIndex) => cellIndex >= 0);
-            if (glyphIndices.length > 0 && !glyphIndices.includes(selected)) {
-                setSelected(glyphIndices[0]);
-            }
-        } catch (error) {
-            setDslError(error instanceof DslError ? error : new DslError(String(error)));
-        }
-    }, [selected]);
-
-    const handleCellEdit = useCallback(
-        (cellIndex: number, path: number[], update: (node: EditorNode) => EditorNode) => {
-            const next = cells.map((cell, i) =>
-                i === cellIndex ? updateAt(cell, path, update) : cell,
+    const updateCell = useCallback(
+        (row: number, col: number, update: (node: EditorNode) => EditorNode) => {
+            const next = rows.map((line, r) =>
+                r === row ? line.map((cell, c) => (c === col ? update(cell) : cell)) : line,
             );
-            applyCells(next);
+            commit(next);
         },
-        [cells, applyCells],
+        [rows, commit],
     );
 
+    const applyPayloadAt = useCallback(
+        (row: number, col: number, path: number[], payload: DropPayload): boolean => {
+            if (payload.word !== undefined) {
+                if (dictionary.get(payload.word) === undefined) return false;
+                const word = payload.word;
+                updateCell(row, col, (cell) => updateAt(cell, path, () => ({ kind: 'word', word })));
+                return true;
+            }
+            if (payload.fn !== undefined) {
+                const fn = payload.fn;
+                updateCell(row, col, (cell) =>
+                    updateAt(cell, path, (current) => wrapWith(current, fn)),
+                );
+                return true;
+            }
+            return false;
+        },
+        [updateCell],
+    );
+
+    const handleDropAt = useCallback(
+        (row: number, col: number, path: number[], payload: DropPayload) => {
+            applyPayloadAt(row, col, path, payload);
+        },
+        [applyPayloadAt],
+    );
+
+    const handleDropCell = useCallback(
+        (row: number, col: number, payload: DropPayload) => {
+            applyPayloadAt(row, col, [], payload);
+        },
+        [applyPayloadAt],
+    );
+
+    const handleAddCell = useCallback(
+        (row: number, payload?: DropPayload) => {
+            let cell: EditorNode = { kind: 'empty' };
+            if (payload?.word && dictionary.get(payload.word)) {
+                cell = { kind: 'word', word: payload.word };
+            } else if (payload?.fn) {
+                cell = wrapWith({ kind: 'empty' }, payload.fn);
+            }
+            const next = rows.map((line, r) => (r === row ? [...line, cell] : line));
+            commit(next);
+            setSelection({ row, col: rows[row].length, path: [] });
+        },
+        [rows, commit],
+    );
+
+    const handleAddRow = useCallback(
+        (payload?: DropPayload) => {
+            let cell: EditorNode = { kind: 'empty' };
+            if (payload?.word && dictionary.get(payload.word)) {
+                cell = { kind: 'word', word: payload.word };
+            } else if (payload?.fn) {
+                cell = wrapWith({ kind: 'empty' }, payload.fn);
+            }
+            const next = [...rows.map((line) => [...line]), [cell]];
+            commit(next);
+            setSelection({ row: rows.length, col: 0, path: [] });
+        },
+        [rows, commit],
+    );
+
+    const handleDeleteCell = useCallback(
+        (row: number, col: number) => {
+            if (rows[row].length <= 1) return;
+            const next = rows.map((line, r) => (r === row ? line.filter((_, c) => c !== col) : line));
+            commit(next);
+            if (selection?.row === row && selection?.col === col) {
+                setSelection({ row, col: Math.max(0, col - 1), path: [] });
+            }
+        },
+        [rows, commit, selection],
+    );
+
+    const handleMoveCell = useCallback(
+        (from: { row: number; col: number }, to: { row: number; col: number }) => {
+            if (from.row === to.row && from.col === to.col) return;
+            const moving = rows[from.row]?.[from.col];
+            if (moving === undefined) return;
+            const next = rows.map((line) => [...line]);
+            next[from.row].splice(from.col, 1);
+            next[to.row].splice(to.col, 0, moving);
+            commit(next);
+            setSelection({ row: to.row, col: to.col, path: [] });
+        },
+        [rows, commit],
+    );
+
+    /* ---------- 选中路径上的编辑 ---------- */
+    const selectedSubNode = useMemo<EditorNode | null>(() => {
+        if (selection === null) return null;
+        let node: EditorNode | null = rows[selection.row]?.[selection.col] ?? null;
+        for (const index of selection.path) {
+            if (node === null) return null;
+            if (node.kind === 'bin') node = index === 0 ? node.a : node.b;
+            else if (node.kind === 'un' || node.kind === 'exp') node = node.a;
+            else return null;
+        }
+        return node;
+    }, [rows, selection]);
+
+    const selectedBin = selectedSubNode?.kind === 'bin' ? selectedSubNode : null;
+    const selectedModifiers: Modifier[] =
+        selectedBin === null
+            ? []
+            : selectedBin.op === 'lr' || selectedBin.op === 'ud'
+              ? ['eq', 'first', 'second', 'spaced', 'tight', 'tighter']
+              : (['oi', 'ou', 'od', 'ol', 'or', 'our', 'oul', 'odr', 'odl'] as BinOp[]).includes(
+                    selectedBin.op,
+                )
+                ? ['more', 'less', 'tiny']
+                : [];
+
+    const clearAt = useCallback(() => {
+        if (selection === null) return;
+        updateCell(selection.row, selection.col, (cell) =>
+            updateAt(cell, selection.path, () => ({ kind: 'empty' })),
+        );
+    }, [selection, updateCell]);
+
+    const unwrapAt = useCallback(() => {
+        if (selection === null) return;
+        updateCell(selection.row, selection.col, (cell) =>
+            updateAt(cell, selection.path, (node) =>
+                node.kind === 'bin' || node.kind === 'un' || node.kind === 'exp' ? node.a : node,
+            ),
+        );
+    }, [selection, updateCell]);
+
+    const setModifier = useCallback(
+        (mod: Modifier | undefined) => {
+            if (selection === null) return;
+            updateCell(selection.row, selection.col, (cell) =>
+                updateAt(cell, selection.path, (node) =>
+                    node.kind === 'bin' ? { ...node, mod, rawMod: undefined } : node,
+                ),
+            );
+        },
+        [selection, updateCell],
+    );
+
+    /* ---------- 词条 ---------- */
     const remember = useCallback((word: string) => {
         setRecent((current) => [word, ...current.filter((item) => item !== word)].slice(0, 16));
     }, []);
 
     const useWord = useCallback(
         (word: string) => {
-            const next = [...cells];
-            if (selected >= 0 && selected < next.length && next[selected].kind !== 'line') {
-                next[selected] = { kind: 'word', word };
-            } else {
-                next.push({ kind: 'word', word });
-                setSelected(next.length - 1);
+            if (selection !== null) {
+                updateCell(selection.row, selection.col, (cell) =>
+                    updateAt(cell, selection.path, () => ({ kind: 'word', word })),
+                );
+            } else if (rows.length > 0) {
+                updateCell(0, 0, () => ({ kind: 'word', word }));
             }
-            applyCells(next);
             remember(word);
         },
-        [cells, selected, applyCells, remember],
+        [selection, updateCell, rows.length, remember],
     );
 
     const expandWord = useCallback(
         (word: string) => {
             const cell = fromNode(nodeFromWord(word, dictionary));
-            const next = [...cells];
-            if (selected >= 0 && selected < next.length && next[selected].kind !== 'line') {
-                next[selected] = cell;
-            } else {
-                next.push(cell);
-                setSelected(next.length - 1);
+            if (selection !== null) {
+                updateCell(selection.row, selection.col, () => cell);
             }
-            applyCells(next);
             remember(word);
         },
-        [cells, selected, applyCells, remember],
+        [selection, updateCell, remember],
     );
-
-    const addCell = useCallback(() => {
-        const next = [...cells, { kind: 'empty' } as EditorNode];
-        setCells(next);
-        setDsl(sentenceToDsl(next));
-        setSelected(next.length - 1);
-    }, [cells]);
-
-    const addLine = useCallback(() => {
-        const next = [...cells, { kind: 'line' } as EditorNode];
-        setCells(next);
-        setDsl(sentenceToDsl(next));
-    }, [cells]);
-
-    const removeCell = useCallback(() => {
-        if (selected < 0) return;
-        const next = cells.filter((_, i) => i !== selected);
-        applyCells(next.length === 0 ? [{ kind: 'empty' }] : next);
-    }, [cells, selected, applyCells]);
 
     const randomWord = useCallback(() => {
         const entry = WORDS[Math.floor(Math.random() * WORDS.length)];
         if (entry) useWord(entry.word);
     }, [useWord]);
+
+    const handleDslChange = useCallback((value: string) => {
+        setDsl(value);
+        try {
+            const next = rowsFromDsl(value);
+            setRows(next);
+            setDslError(null);
+            if (
+                selection === null ||
+                selection.row >= next.length ||
+                selection.col >= (next[selection.row]?.length ?? 0)
+            ) {
+                setSelection({ row: 0, col: 0, path: [] });
+            }
+        } catch (error) {
+            setDslError(error instanceof DslError ? error : new DslError(String(error)));
+        }
+    }, [selection]);
 
     const copyDsl = useCallback(() => {
         void navigator.clipboard?.writeText(dsl);
@@ -289,7 +470,8 @@ export default function App() {
     }, [selectedShape, themeName]);
 
     const palette = THEMES[themeName];
-    const rows = splitRows(cells);
+    const rowsCount = rows.length;
+    const cellsCount = rows.reduce((sum, row) => sum + row.length, 0);
 
     return (
         <ConfigProvider
@@ -310,10 +492,19 @@ export default function App() {
                         <div>
                             <div className="app-title">林芸的兴语渲染器</div>
                             <div className="app-subtitle">
-                                拼字 · DSL · 逐字查字典（{WORDS.length} 词）
+                                编辑 / 渲染双视图 · 拖拽拼字 · 逐格查字典（{WORDS.length} 词）
+                                {saved ? ' · 已自动保存' : ''}
                             </div>
                         </div>
                         <Space>
+                            <Segmented
+                                value={view}
+                                onChange={(value) => setView(value as 'edit' | 'render')}
+                                options={[
+                                    { label: '编辑', value: 'edit' },
+                                    { label: '渲染', value: 'render' },
+                                ]}
+                            />
                             <Tooltip title="支持哪些写法？">
                                 <Button
                                     icon={<QuestionCircleOutlined />}
@@ -322,6 +513,20 @@ export default function App() {
                                     DSL 说明
                                 </Button>
                             </Tooltip>
+                            <Button
+                                icon={<ReloadOutlined />}
+                                onClick={() => {
+                                    window.localStorage.removeItem(STORAGE_KEY);
+                                    const fresh = initialRows();
+                                    setRows(fresh);
+                                    setDsl(rowsToDsl(fresh));
+                                    setSelection({ row: 0, col: 0, path: [] });
+                                    setDslError(null);
+                                    setIncomplete(false);
+                                }}
+                            >
+                                重置
+                            </Button>
                             <Button icon={<ReloadOutlined />} onClick={randomWord}>
                                 随机一字
                             </Button>
@@ -334,122 +539,131 @@ export default function App() {
                         </section>
 
                         <section className="col col-center">
-                            <div className="panel preview-panel">
-                                <div className="panel-title">
-                                    <span>
-                                        纸面
-                                        {selected >= 0 ? (
+                            {view === 'edit' ? (
+                                <div className="panel">
+                                    <div className="panel-title">
+                                        <span>
+                                            编辑
                                             <Text type="secondary" style={{ fontSize: 12 }}>
                                                 {' '}
-                                                · 选中第 {selected + 1} 格
+                                                · {rowsCount} 行 {cellsCount} 格
                                             </Text>
-                                        ) : null}
-                                    </span>
-                                    <Space>
-                                        <Segmented
-                                            size="small"
-                                            value={themeName}
-                                            onChange={(value) => setThemeName(value as ThemeName)}
-                                            options={[
-                                                { label: '墨纸', value: 'ink' },
-                                                { label: '白纸', value: 'paper' },
-                                            ]}
-                                        />
-                                        <Button size="small" icon={<CopyOutlined />} onClick={copyDsl}>
-                                            复制 DSL
-                                        </Button>
-                                        <Button
-                                            size="small"
-                                            icon={<DownloadOutlined />}
-                                            onClick={exportSvg}
-                                            disabled={selectedShape === null}
-                                        >
-                                            导出选中字
-                                        </Button>
-                                    </Space>
-                                </div>
+                                        </span>
+                                        <Space>
+                                            <Segmented
+                                                size="small"
+                                                value={themeName}
+                                                onChange={(value) => setThemeName(value as ThemeName)}
+                                                options={[
+                                                    { label: '墨纸', value: 'ink' },
+                                                    { label: '白纸', value: 'paper' },
+                                                ]}
+                                            />
+                                            <Button size="small" icon={<CopyOutlined />} onClick={copyDsl}>
+                                                复制 DSL
+                                            </Button>
+                                            <Button
+                                                size="small"
+                                                icon={<DownloadOutlined />}
+                                                onClick={exportSvg}
+                                                disabled={selectedShape === null}
+                                            >
+                                                导出选中字
+                                            </Button>
+                                        </Space>
+                                    </div>
 
-                                <div className="sentence-canvas" style={{ background: palette.bg }}>
-                                    {rows.map((row, rowIndex) => (
-                                        <div className="sentence-row" key={rowIndex}>
-                                            {row.length === 0 ? (
-                                                <span className="sentence-empty-row">（空行）</span>
-                                            ) : (
-                                                row.map(({ node, index: cellIndex }) => {
-                                                    const shape =
-                                                        node.kind === 'line'
-                                                            ? null
-                                                            : evalEditor(node, dictionary);
-                                                    return (
-                                                        <div
-                                                            key={cellIndex}
-                                                            className={`sentence-cell ${
-                                                                cellIndex === selected
-                                                                    ? 'sentence-cell-selected'
-                                                                    : ''
-                                                            }`}
-                                                            onClick={() => setSelected(cellIndex)}
-                                                            title={
-                                                                selectedNode !== null &&
-                                                                cellIndex === selected
-                                                                    ? '当前选中'
-                                                                    : '点击选中'
-                                                            }
-                                                        >
-                                                            {shape !== null ? (
-                                                                <Glyph
-                                                                    shape={shape}
-                                                                    size={124}
-                                                                    stroke={palette.fg}
-                                                                />
-                                                            ) : (
-                                                                <div
-                                                                    className="sentence-blank"
-                                                                    style={{ color: palette.fg }}
-                                                                >
-                                                                    空
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    );
-                                                })
-                                            )}
+                                    <div className="fn-menu-wrap">
+                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                            函数（拖到格子里的字形上）
+                                        </Text>
+                                        <FunctionMenu />
+                                    </div>
+
+                                    <GridEditor
+                                        rows={rows}
+                                        selection={selection}
+                                        onSelectCell={(row, col) =>
+                                            setSelection({ row, col, path: [] })
+                                        }
+                                        onSelectPath={(row, col, path) =>
+                                            setSelection({ row, col, path })
+                                        }
+                                        onDropAt={handleDropAt}
+                                        onDropCell={handleDropCell}
+                                        onMoveCell={handleMoveCell}
+                                        onAddCell={handleAddCell}
+                                        onAddRow={handleAddRow}
+                                        onDeleteCell={handleDeleteCell}
+                                    />
+
+                                    {selection !== null && selectedSubNode !== null ? (
+                                        <div className="selection-bar">
+                                            <Text type="secondary" style={{ fontSize: 12 }}>
+                                                选中：{selection.row + 1}-{selection.col + 1}
+                                                {selection.path.length > 0
+                                                    ? ` · 路径 ${selection.path.join('.')}`
+                                                    : ''}
+                                            </Text>
+                                            <Space>
+                                                {selectedModifiers.length > 0 ? (
+                                                    <Select
+                                                        size="small"
+                                                        allowClear
+                                                        placeholder="修饰符"
+                                                        style={{ width: 132 }}
+                                                        value={selectedBin?.mod}
+                                                        options={selectedModifiers.map((mod) => ({
+                                                            value: mod,
+                                                            label: MODIFIER_LABELS[mod],
+                                                        }))}
+                                                        onChange={setModifier}
+                                                    />
+                                                ) : null}
+                                                <Button size="small" onClick={unwrapAt}>
+                                                    解包
+                                                </Button>
+                                                <Button size="small" danger onClick={clearAt}>
+                                                    清除
+                                                </Button>
+                                            </Space>
                                         </div>
-                                    ))}
+                                    ) : null}
                                 </div>
-
-                                <div className="preview-foot">
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
-                                        点任意一格 → 右侧查这个字；拖函数到纸上、拖字到虚线空位就能继续写。
-                                    </Text>
+                            ) : (
+                                <div className="panel">
+                                    <div className="panel-title">
+                                        <span>渲染</span>
+                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                            点任意一格回到编辑并选中它
+                                        </Text>
+                                    </div>
+                                    <div className="render-paper" style={{ background: palette.bg }}>
+                                        <RenderView
+                                            rows={rows}
+                                            fg={palette.fg}
+                                            bg="transparent"
+                                            highlight={null}
+                                            onPick={(row, col) => {
+                                                setSelection({ row, col, path: [] });
+                                                setView('edit');
+                                            }}
+                                        />
+                                    </div>
                                 </div>
-                            </div>
-
-                            <div className="panel">
-                                <div className="panel-title">
-                                    <span>拼字台</span>
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
-                                        函数拖到格子/节点上包一层，字拖进虚线空位
-                                    </Text>
-                                </div>
-                                <Composer
-                                    cells={cells}
-                                    selected={selected}
-                                    onSelect={setSelected}
-                                    onEdit={handleCellEdit}
-                                    onAddCell={addCell}
-                                    onAddLine={addLine}
-                                    onRemoveCell={removeCell}
-                                />
-                            </div>
+                            )}
 
                             <div className="panel">
                                 <div className="panel-title">
                                     <span>DSL</span>
-                                    {dslError === null ? (
-                                        <Tag color="green">语法正确</Tag>
-                                    ) : (
+                                    {dslError !== null ? (
                                         <Tag color="red">语法错误</Tag>
+                                    ) : incomplete ? (
+                                        <Tooltip title="有格子还留着虚线空位，DSL 先保持上一次完整的样子">
+                                            <Tag color="orange">有未完成格子</Tag>
+                                        </Tooltip>
+                                    ) : (
+                                        <Tag color="green">语法正确</Tag>
                                     )}
                                 </div>
                                 <Input.TextArea
@@ -460,17 +674,11 @@ export default function App() {
                                     style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
                                 />
                                 {dslError !== null ? (
-                                    <Alert
-                                        style={{ marginTop: 8 }}
-                                        type="error"
-                                        showIcon
-                                        title={dslError.message}
-                                    />
+                                    <Alert style={{ marginTop: 8 }} type="error" showIcon title={dslError.message} />
                                 ) : (
                                     <Text type="secondary" style={{ fontSize: 12 }}>
-                                        空格分隔格子，<Text code>|</Text> 是空格子，
-                                        <Text code>line()</Text> 换行。例：
-                                        <Text code>ud(oi(head loop tiny) think)</Text>
+                                        每格一个表达式，<Text code>|</Text> 是空格子，
+                                        <Text code>line()</Text> 换行。
                                     </Text>
                                 )}
                             </div>
@@ -480,7 +688,11 @@ export default function App() {
                             <DictionaryPanel
                                 match={match}
                                 ready={index !== null}
-                                selected={selected}
+                                selected={
+                                    selection === null
+                                        ? '未选中'
+                                        : `第 ${selection.row + 1} 行 ${selection.col + 1} 列`
+                                }
                                 onOpen={setDrawerWord}
                                 onUse={(word) => {
                                     useWord(word);
@@ -514,3 +726,12 @@ export default function App() {
         </ConfigProvider>
     );
 }
+
+function wrapWith(node: EditorNode, key: string): EditorNode {
+    if (key === 'exp') return { kind: 'exp', a: node, power: 1 };
+    const [kind, op] = key.split(':');
+    if (kind === 'bin') return { kind: 'bin', op: op as BinOp, a: node, b: { kind: 'empty' } };
+    return { kind: 'un', op: op as never, a: node };
+}
+
+void MODIFIER_FLAGS;
