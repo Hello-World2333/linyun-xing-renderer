@@ -266,21 +266,45 @@ export default function App() {
 
     const moveNode = useCallback(
         (from: { row: number; col: number; path: number[] }, row: number, col: number, path: number[]) => {
-            const source = nodeAtPath(rows[from.row]?.[from.col] ?? { kind: 'empty' }, from.path);
+            const srcCell = rows[from.row]?.[from.col];
+            const targetCell = rows[row]?.[col];
+            if (srcCell === undefined || targetCell === undefined) return;
+
+            const source = nodeAtPath(srcCell, from.path);
             if (source === null) return;
+
             if (from.row === row && from.col === col) {
                 // 不能放进自己的子树里
                 if (path.length >= from.path.length && from.path.every((value, i) => path[i] === value)) {
                     return;
                 }
             }
-            const next = rows.map((line) => [...line]);
-            next[from.row][from.col] = updateAt(next[from.row][from.col], from.path, () => ({
-                kind: 'empty',
-            }));
-            next[row][col] = updateAt(next[row][col], path, () => source);
-            commit(next);
-            setSelection({ row, col, path });
+
+            const cleared = updateAt(srcCell, from.path, () => ({ kind: 'empty' }));
+            const grid = rows.map((line) => [...line]);
+            grid[from.row][from.col] = cleared;
+
+            // 整个源格子被搬空了就把它删掉，别留下一个空格
+            if (cleared.kind === 'empty') {
+                grid[from.row].splice(from.col, 1);
+                if (grid[from.row].length === 0 && grid.length > 1) grid.splice(from.row, 1);
+            }
+
+            // 删除会让行列下标变化，用对象引用把目标格找回来
+            let targetRow = -1;
+            let targetCol = -1;
+            for (let r = 0; r < grid.length && targetRow < 0; r += 1) {
+                const c = grid[r].indexOf(targetCell);
+                if (c >= 0) {
+                    targetRow = r;
+                    targetCol = c;
+                }
+            }
+            if (targetRow < 0) return;
+
+            grid[targetRow][targetCol] = updateAt(grid[targetRow][targetCol], path, () => source);
+            commit(grid);
+            setSelection({ row: targetRow, col: targetCol, path });
         },
         [rows, commit],
     );
@@ -355,11 +379,21 @@ export default function App() {
 
     const handleDeleteCell = useCallback(
         (row: number, col: number) => {
-            if (rows[row].length <= 1) return;
             const next = rows.map((line, r) => (r === row ? line.filter((_, c) => c !== col) : line));
+
+            if (next[row].length === 0) {
+                if (next.length > 1) {
+                    // 整行都删光了就把这一行也去掉
+                    next.splice(row, 1);
+                } else {
+                    next[0] = [{ kind: 'empty' }];
+                }
+            }
+
             commit(next);
             if (selection?.row === row && selection?.col === col) {
-                setSelection({ row, col: Math.max(0, col - 1), path: [] });
+                const targetRow = Math.min(row, next.length - 1);
+                setSelection({ row: targetRow, col: Math.max(0, Math.min(col, next[targetRow].length - 1)), path: [] });
             }
         },
         [rows, commit, selection],
@@ -369,20 +403,29 @@ export default function App() {
         (row: number, index: number, payload: DropPayload) => {
             let cell: EditorNode = { kind: 'empty' };
             if (payload.node !== undefined) {
-                const source = nodeAtPath(
-                    rows[payload.node.row]?.[payload.node.col] ?? { kind: 'empty' },
-                    payload.node.path,
-                );
+                const sourceCell = rows[payload.node.row]?.[payload.node.col];
+                if (sourceCell === undefined) return;
+                const source = nodeAtPath(sourceCell, payload.node.path);
                 if (source === null) return;
+
+                const cleared = updateAt(sourceCell, payload.node.path, () => ({ kind: 'empty' }));
                 const next = rows.map((line) => [...line]);
-                next[payload.node.row][payload.node.col] = updateAt(
-                    next[payload.node.row][payload.node.col],
-                    payload.node.path,
-                    () => ({ kind: 'empty' }),
-                );
-                next[row].splice(index, 0, source);
+                next[payload.node.row][payload.node.col] = cleared;
+                if (cleared.kind === 'empty') {
+                    next[payload.node.row].splice(payload.node.col, 1);
+                    if (next[payload.node.row].length === 0 && next.length > 1) {
+                        next.splice(payload.node.row, 1);
+                    }
+                }
+                let insertIndex = index;
+                if (payload.node.row === row && cleared.kind === 'empty' && payload.node.col < index) {
+                    insertIndex -= 1;
+                }
+                const targetRow = Math.min(row, next.length - 1);
+                insertIndex = Math.max(0, Math.min(insertIndex, next[targetRow].length));
+                next[targetRow].splice(insertIndex, 0, source);
                 commit(next);
-                setSelection({ row, col: index, path: [] });
+                setSelection({ row: targetRow, col: insertIndex, path: [] });
                 return;
             }
             if (payload.word !== undefined && dictionary.get(payload.word) !== undefined) {
@@ -425,6 +468,19 @@ export default function App() {
             setSelection({ row: to.row, col: to.col, path: [] });
         },
         [rows, commit],
+    );
+
+    const handleBlankDrop = useCallback(
+        (payload: DropPayload) => {
+            const row = Math.max(0, rows.length - 1);
+            const index = rows[row]?.length ?? 0;
+            if (payload.cell !== undefined) {
+                handleMoveCellTo(payload.cell, row, index);
+                return;
+            }
+            handleInsertCell(row, index, payload);
+        },
+        [rows, handleInsertCell, handleMoveCellTo],
     );
 
     /* ---------- 选中路径上的编辑 ---------- */
@@ -533,6 +589,26 @@ export default function App() {
         }
     }, [selection]);
 
+    const dslErrorInfo = useMemo(() => {
+        if (dslError === null) return null;
+        const pos = Math.max(0, Math.min(dslError.pos, dsl.length));
+        const before = dsl.slice(0, pos);
+        const line = before.split('\n').length;
+        const lineStart = before.lastIndexOf('\n') + 1;
+        const column = pos - lineStart + 1;
+        const lineText = dsl.split('\n')[line - 1] ?? '';
+        const caret = ' '.repeat(Math.max(0, Math.min(column - 1, lineText.length))) + '^';
+        return { line, column, lineText, caret, pos };
+    }, [dslError, dsl]);
+
+    const focusDslError = useCallback(() => {
+        if (dslErrorInfo === null) return;
+        const area = document.querySelector('.dsl-input textarea') as HTMLTextAreaElement | null;
+        if (area === null) return;
+        area.focus();
+        area.setSelectionRange(dslErrorInfo.pos, Math.min(dslErrorInfo.pos + 1, dsl.length));
+    }, [dslErrorInfo, dsl.length]);
+
     const copyDsl = useCallback(() => {
         void navigator.clipboard?.writeText(dsl);
     }, [dsl]);
@@ -634,15 +710,6 @@ export default function App() {
                                             </Text>
                                         </span>
                                         <Space>
-                                            <Segmented
-                                                size="small"
-                                                value={themeName}
-                                                onChange={(value) => setThemeName(value as ThemeName)}
-                                                options={[
-                                                    { label: '墨纸', value: 'ink' },
-                                                    { label: '白纸', value: 'paper' },
-                                                ]}
-                                            />
                                             <Button size="small" icon={<CopyOutlined />} onClick={copyDsl}>
                                                 复制 DSL
                                             </Button>
@@ -661,7 +728,16 @@ export default function App() {
                                         <Text type="secondary" style={{ fontSize: 12 }}>
                                             函数（拖到格子里的字形上）
                                         </Text>
-                                        <FunctionMenu />
+                                        <FunctionMenu
+                                            onApply={(key) => {
+                                                if (selection === null) return;
+                                                updateCell(selection.row, selection.col, (cell) =>
+                                                    updateAt(cell, selection.path, (current) =>
+                                                        wrapWith(current, key),
+                                                    ),
+                                                );
+                                            }}
+                                        />
                                     </div>
 
                                     <GridEditor
@@ -681,6 +757,7 @@ export default function App() {
                                         onDeleteCell={handleDeleteCell}
                                         onInsertCell={handleInsertCell}
                                         onMoveCellTo={handleMoveCellTo}
+                                        onBlankDrop={handleBlankDrop}
                                     />
 
                                     {selection !== null && selectedSubNode !== null ? (
@@ -720,9 +797,20 @@ export default function App() {
                                 <div className="panel">
                                     <div className="panel-title">
                                         <span>渲染</span>
-                                        <Text type="secondary" style={{ fontSize: 12 }}>
-                                            点任意一格回到编辑并选中它
-                                        </Text>
+                                        <Space>
+                                            <Text type="secondary" style={{ fontSize: 12 }}>
+                                                点任意一格回到编辑并选中它
+                                            </Text>
+                                            <Segmented
+                                                size="small"
+                                                value={themeName}
+                                                onChange={(value) => setThemeName(value as ThemeName)}
+                                                options={[
+                                                    { label: '墨纸', value: 'ink' },
+                                                    { label: '白纸', value: 'paper' },
+                                                ]}
+                                            />
+                                        </Space>
                                     </div>
                                     <div className="render-paper" style={{ background: palette.bg }}>
                                         <RenderView
@@ -753,14 +841,28 @@ export default function App() {
                                     )}
                                 </div>
                                 <Input.TextArea
+                                    className="dsl-input"
                                     value={dsl}
                                     onChange={(event) => handleDslChange(event.target.value)}
                                     autoSize={{ minRows: 2, maxRows: 5 }}
                                     spellCheck={false}
                                     style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
                                 />
-                                {dslError !== null ? (
-                                    <Alert style={{ marginTop: 8 }} type="error" showIcon title={dslError.message} />
+                                {dslError !== null && dslErrorInfo !== null ? (
+                                    <Alert
+                                        style={{ marginTop: 8, cursor: 'pointer' }}
+                                        type="error"
+                                        showIcon
+                                        onClick={focusDslError}
+                                        title={`第 ${dslErrorInfo.line} 行 第 ${dslErrorInfo.column} 列：${dslError.message}`}
+                                        description={
+                                            <pre className="dsl-error-snippet">
+                                                {dslErrorInfo.lineText}
+                                                {'\n'}
+                                                {dslErrorInfo.caret}
+                                            </pre>
+                                        }
+                                    />
                                 ) : (
                                     <Text type="secondary" style={{ fontSize: 12 }}>
                                         每格一个表达式，<Text code>|</Text> 是空格子，

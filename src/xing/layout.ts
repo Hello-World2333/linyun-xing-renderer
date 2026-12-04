@@ -199,13 +199,22 @@ export function layoutCell(node: EditorNode, dict: Dictionary): CellLayout {
     // 归一化始终以「含占位块」的整字为准：这样往 ud 的一个空位里填东西时，
     // 整体框架不会缩到只剩那一个部件，另一个空位也不会跑出可视区。
     const refBox = bounds(laid.shape);
-    const normalized = normalize(laid.shape);
-    const normBox = bounds(normalized);
 
-    const scale = (normBox.maxX - normBox.minX) / Math.max(refBox.maxX - refBox.minX, 1e-6);
-    const ox = normBox.minX - refBox.minX * scale;
-    const oy = normBox.minY - refBox.minY * scale;
-    const xf: Xf = { sx: scale, sy: scale, ox, oy };
+    // 和 normalize() 用同一套变换：按最长边缩放、以包围盒中心为原点。
+    // 不能用「宽度之比」推缩放，否则像数字 1 这种零宽度的竖线会被压成一个点。
+    const width = Math.max(refBox.maxX - refBox.minX, 1e-6);
+    const height = Math.max(refBox.maxY - refBox.minY, 1e-6);
+    const unit = Math.max(width, height) / 2;
+    const cx = (refBox.minX + refBox.maxX) / 2;
+    const cy = (refBox.minY + refBox.maxY) / 2;
+
+    const xf: Xf = { sx: 1 / unit, sy: 1 / unit, ox: -cx / unit, oy: -cy / unit };
+    const normBox = {
+        minX: (refBox.minX - cx) / unit,
+        maxX: (refBox.maxX - cx) / unit,
+        minY: (refBox.minY - cy) / unit,
+        maxY: (refBox.maxY - cy) / unit,
+    };
 
     // 只画实心笔画（占位块不画），但用上面的框架变换
     const ink: Shape = laid.shape

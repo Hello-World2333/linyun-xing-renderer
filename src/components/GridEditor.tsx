@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Tag } from 'antd';
 import { dictionary } from '../data';
 import { layoutCell } from '../xing/layout';
@@ -137,7 +137,7 @@ function FnIcon({ op }: { op: string }) {
     );
 }
 
-export function FunctionMenu() {
+export function FunctionMenu({ onApply }: { onApply?: (key: string) => void }) {
     return (
         <div className="fn-menu">
             {FN_SPECS.map((spec) => (
@@ -151,6 +151,7 @@ export function FunctionMenu() {
                         event.dataTransfer.setData(FN_MIME, spec.key);
                         event.dataTransfer.effectAllowed = 'copy';
                     }}
+                    onClick={() => onApply?.(spec.key)}
                 >
                     <FnIcon op={spec.key} />
                     <span>{spec.label}</span>
@@ -276,7 +277,7 @@ function NodeBox({
     const contentHeight = Math.max(2, toPx(-box.minY, size) - absTop);
 
     const isFunction = node.kind === 'bin' || node.kind === 'un' || node.kind === 'exp';
-    const pad = overlay || !isFunction ? 0 : 10;
+    const pad = overlay || !isFunction ? 0 : 12;
     const frameLeft = absLeft - pad;
     const frameTop = absTop - pad;
     const left = frameLeft - originX;
@@ -284,11 +285,9 @@ function NodeBox({
     const width = contentWidth + pad * 2;
     const height = contentHeight + pad * 2;
     const selected = selectedPath !== null && pathKey(selectedPath) === key;
-    const isAncestor =
-        selectedPath !== null &&
-        selectedPath.length > path.length &&
-        path.every((value, index) => selectedPath[index] === value);
-    const showLabel = depth <= 1 || selected || hover || isAncestor;
+    // 只显示一个中文标签：鼠标悬停的节点优先，其次是选中的节点。
+    // 这样中文永远不会同时压在多个字形上，也就不影响阅读。
+    const showLabel = hover || selected;
 
     const dropProps = {
         onDragOver: (event: React.DragEvent) => {
@@ -314,7 +313,7 @@ function NodeBox({
 
     // 除了整格（path 为空）以外，节点自己可以直接拖动
     const dragProps =
-        path.length === 0
+        path.length === 0 && node.kind !== 'word'
             ? {}
             : {
                   draggable: true,
@@ -414,7 +413,7 @@ function NodeBox({
     if (node.kind === 'word') {
         return shell(
             'nbox-word',
-            <PlacedGlyph shape={dictionary.shape(node.word)} width={width} height={height} />,
+            <PlacedGlyph shape={dictionary.shape(node.word)} width={contentWidth} height={contentHeight} />,
         );
     }
 
@@ -465,7 +464,7 @@ function NodeBox({
                 ) : null}
             </>,
             showLabel ? (
-                <span className="nbox-label" style={{ left: 4, top: 2 + depth * 11 }}>
+                <span className="nbox-label" style={{ left: 0, top: -17 }}>
                     {BIN_LABELS[node.op]}
                     {node.mod ? ` · ${node.mod}` : ''}
                 </span>
@@ -480,7 +479,9 @@ function NodeBox({
     return shell(
         'nbox-fn nbox-unary',
         <>
-            {shape !== null ? <PlacedGlyph shape={shape} width={width} height={height} /> : null}
+            {shape !== null ? (
+                <PlacedGlyph shape={shape} width={contentWidth} height={contentHeight} />
+            ) : null}
             {childBox ? (
                 <NodeBox
                     node={node.a}
@@ -492,15 +493,15 @@ function NodeBox({
                     onSelect={onSelect}
                     onDropAt={onDropAt}
                     depth={depth + 1}
-                    originX={frameLeft}
-                    originY={frameTop}
+                    originX={absLeft - 0}
+                    originY={absTop - 0}
                     overlay
                     cellRef={cellRef}
                 />
             ) : null}
         </>,
         showLabel ? (
-            <span className="nbox-label" style={{ left: 4, top: 2 + depth * 11 }}>
+            <span className="nbox-label" style={{ left: 0, top: -17 }}>
                 {node.kind === 'exp' ? `指数 ${node.power}` : UN_LABELS[node.op]}
             </span>
         ) : null,
@@ -537,7 +538,7 @@ export function CellCanvas({
 
     const rootBox = layout.frame;
 
-    const pad = 10;
+    const pad = 16;
     const inner = Math.max(40, size - pad * 2);
 
     return (
@@ -585,6 +586,7 @@ interface GridEditorProps {
     onDeleteCell: (row: number, col: number) => void;
     onInsertCell: (row: number, index: number, payload: DropPayload) => void;
     onMoveCellTo: (from: { row: number; col: number }, row: number, index: number) => void;
+    onBlankDrop: (payload: DropPayload) => void;
 }
 
 export function GridEditor({
@@ -600,6 +602,7 @@ export function GridEditor({
     onDeleteCell,
     onInsertCell,
     onMoveCellTo,
+    onBlankDrop,
 }: GridEditorProps) {
     const [hoverCell, setHoverCell] = useState<string | null>(null);
     const [hoverZone, setHoverZone] = useState<string | null>(null);
@@ -612,8 +615,62 @@ export function GridEditor({
         action(payload);
     };
 
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+
+    // 空白处按住左键、或者任意处按中键：平移编辑区，不用去够滚动条
+    const startPan = (event: React.MouseEvent) => {
+        const el = scrollRef.current;
+        if (!el) return;
+        const target = event.target as HTMLElement;
+        const blank =
+            target === el ||
+            target.classList.contains('grid-row') ||
+            target.classList.contains('grid-scroll') ||
+            target.classList.contains('grid-add-row');
+        if (event.button !== 1 && !(event.button === 0 && blank)) return;
+
+        event.preventDefault();
+        panRef.current = { x: event.clientX, y: event.clientY, left: el.scrollLeft, top: el.scrollTop };
+
+        const move = (moveEvent: MouseEvent) => {
+            const pan = panRef.current;
+            if (!pan) return;
+            el.scrollLeft = pan.left - (moveEvent.clientX - pan.x);
+            el.scrollTop = pan.top - (moveEvent.clientY - pan.y);
+        };
+        const up = () => {
+            panRef.current = null;
+            window.removeEventListener('mousemove', move);
+            window.removeEventListener('mouseup', up);
+            el.classList.remove('grid-panning');
+        };
+        el.classList.add('grid-panning');
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', up);
+    };
+
     return (
         <div className="grid-editor">
+            <div
+                className="grid-scroll"
+                ref={scrollRef}
+                onMouseDown={startPan}
+                onAuxClick={(event) => event.preventDefault()}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                    const payload = readPayload(event);
+                    if (
+                        payload.word !== undefined ||
+                        payload.fn !== undefined ||
+                        payload.cell !== undefined ||
+                        payload.node !== undefined
+                    ) {
+                        event.preventDefault();
+                        onBlankDrop(payload);
+                    }
+                }}
+            >
             {rows.map((row, rowIndex) => (
                 <div className="grid-row" key={rowIndex}>
                     {row.map((cell, colIndex) => {
@@ -741,6 +798,8 @@ export function GridEditor({
                 onClick={() => onAddRow()}
             >
                 ＋ 新增一行
+            </div>
+
             </div>
 
             <div className="grid-hint">
