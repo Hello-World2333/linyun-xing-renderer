@@ -326,10 +326,18 @@ function NodeBox({
                   draggable: true,
                   onDragStart: (event: React.DragEvent) => {
                       event.stopPropagation();
-                      event.dataTransfer.setData(
-                          'text/xing-node',
-                          JSON.stringify({ ...cellRef, path }),
-                      );
+                      // 按住 Shift：拖的是整个格子；否则是拖这个字/函数本身
+                      if (event.shiftKey) {
+                          event.dataTransfer.setData(
+                              'text/xing-cell',
+                              JSON.stringify({ row: cellRef.row, col: cellRef.col }),
+                          );
+                      } else {
+                          event.dataTransfer.setData(
+                              'text/xing-node',
+                              JSON.stringify({ ...cellRef, path }),
+                          );
+                      }
                       event.dataTransfer.effectAllowed = 'move';
                   },
                   onMouseDown: (event: React.MouseEvent) => event.stopPropagation(),
@@ -340,22 +348,45 @@ function NodeBox({
         onSelect(path);
     };
 
+    const title =
+        node.kind === 'bin'
+            ? `${BIN_LABELS[node.op]}${node.mod ? ` · ${node.mod}` : ''}`
+            : node.kind === 'un'
+              ? UN_LABELS[node.op]
+              : node.kind === 'exp'
+                ? `指数 +${node.power}`
+                : undefined;
+
     if (overlay) {
+        const overlayTop = isFunction ? (frameTops.get(key) ?? absTop - HEADER_H) : absTop;
+        const isSlot = node.kind === 'empty' || node.kind === 'line';
         return (
             <div
-                className={`nbox nbox-overlay ${selected ? 'nbox-selected' : ''}`}
+                className={`nbox ${isSlot ? 'nbox-slot' : 'nbox-overlay'} ${
+                    selected ? 'nbox-selected' : ''
+                } ${hover ? 'nbox-hover' : ''}`}
                 data-path={key === '' ? 'root' : key}
                 style={{
                     left: absLeft - originX,
-                    top: absTop - originY,
+                    top: overlayTop - originY,
                     width: contentWidth,
-                    height: contentHeight,
+                    height: Math.max(2, contentBottom - overlayTop),
                     zIndex: 2 + depth,
                 }}
                 onClick={select}
                 {...dropProps}
                 {...dragProps}
             >
+                {title !== undefined ? (
+                    <div
+                        className={`nbox-head ${selected ? 'nbox-head-selected' : ''}`}
+                        style={{ top: 0, height: HEADER_H }}
+                        title={title}
+                    >
+                        {title}
+                    </div>
+                ) : null}
+                {isSlot ? <span className="nbox-slot-label">拖入</span> : null}
                 {node.kind === 'bin'
                     ? [0, 1].map((index) => {
                           const childBox = boxes.get(pathKey([...path, index]));
@@ -441,8 +472,10 @@ function NodeBox({
 
     if (node.kind === 'word') {
         const glyph = draws.get(key);
+        // 作为函数参数时，画一个细实线框表示「这里是它的参数」
+        const param = path.length > 0 ? ' nbox-param' : '';
         return shell(
-            'nbox-word',
+            `nbox-word${param}`,
             glyph === undefined ? null : (
                 <PlacedGlyph shape={glyph} width={contentWidth} height={contentHeight} />
             ),
@@ -499,7 +532,7 @@ function NodeBox({
                     />
                 ) : null}
             </>,
-            `${BIN_LABELS[node.op]}${node.mod ? ` · ${node.mod}` : ''}`,
+            title,
         );
     }
 
@@ -508,9 +541,9 @@ function NodeBox({
     const shape = draws.get(key) ?? null;
     const childBox = boxes.get(pathKey([...path, 0]));
     return shell(
-        'nbox-fn nbox-unary',
+        `nbox-fn nbox-unary${path.length > 0 ? ' nbox-param' : ''}`,
         <>
-            {shape !== null ? (
+            {shape !== null && shape.length > 0 ? (
                 <div
                     style={{
                         position: 'absolute',
@@ -543,7 +576,7 @@ function NodeBox({
                 />
             ) : null}
         </>,
-        node.kind === 'exp' ? `指数 +${node.power}` : UN_LABELS[node.op],
+        title,
     );
 }
 
@@ -567,7 +600,7 @@ export function CellCanvas({
     onDropRoot,
     size = SIZE,
 }: CellCanvasProps) {
-    const layout = useMemo(() => layoutCell(node, dictionary), [node]);
+    const layout = useMemo(() => layoutCell(node, dictionary, { spreadOver: true }), [node]);
 
     const pad = 16;
     const inner = Math.max(40, size - pad * 2);
@@ -885,7 +918,7 @@ export function GridEditor({
             </div>
 
             <div className="grid-hint">
-                <Tag color="default">直接拖整个字排序 / 插入；拖函数框可以把部件挪到别处</Tag>
+                <Tag color="default">拖字/函数 = 移动它本身；按住 Shift 拖 = 移动整个格子</Tag>
                 <Tag color="default">拖到右侧 ＋ 加一格，拖到底部 ＋ 加一行</Tag>
                 <Tag color="default">格子之间的竖线是插入位，拖到那里会插进去</Tag>
             </div>

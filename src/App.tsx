@@ -5,6 +5,7 @@ import {
     Button,
     ConfigProvider,
     Input,
+    InputNumber,
     Segmented,
     Select,
     Space,
@@ -277,6 +278,31 @@ export default function App() {
         [rows, commit],
     );
 
+    /** 从纸面上取下一个节点（源格子被搬空就删掉），返回新网格和删掉的行号。 */
+    const takeNode = useCallback(
+        (ref: { row: number; col: number; path: number[] }) => {
+            const sourceCell = rows[ref.row]?.[ref.col];
+            if (sourceCell === undefined) return null;
+            const source = nodeAtPath(sourceCell, ref.path);
+            if (source === null) return null;
+
+            const cleared = updateAt(sourceCell, ref.path, () => ({ kind: 'empty' }));
+            const grid = rows.map((line) => [...line]);
+            grid[ref.row][ref.col] = cleared;
+
+            let removedRow: number | null = null;
+            if (cleared.kind === 'empty') {
+                grid[ref.row].splice(ref.col, 1);
+                if (grid[ref.row].length === 0 && grid.length > 1) {
+                    grid.splice(ref.row, 1);
+                    removedRow = ref.row;
+                }
+            }
+            return { node: source, grid, removedRow };
+        },
+        [rows],
+    );
+
     const moveNode = useCallback(
         (from: { row: number; col: number; path: number[] }, row: number, col: number, path: number[]) => {
             const srcCell = rows[from.row]?.[from.col];
@@ -360,34 +386,100 @@ export default function App() {
         [applyPayloadAt],
     );
 
-    const handleAddCell = useCallback(
-        (row: number, payload?: DropPayload) => {
-            let cell: EditorNode = { kind: 'empty' };
-            if (payload?.word && dictionary.get(payload.word)) {
-                cell = { kind: 'word', word: payload.word };
-            } else if (payload?.fn) {
-                cell = wrapWith({ kind: 'empty' }, payload.fn);
-            }
-            const next = rows.map((line, r) => (r === row ? [...line, cell] : line));
+    const handleMoveCellTo = useCallback(
+        (from: { row: number; col: number }, row: number, index: number) => {
+            const moving = rows[from.row]?.[from.col];
+            if (moving === undefined) return;
+            const next = rows.map((line) => [...line]);
+            next[from.row].splice(from.col, 1);
+            const target = from.row === row && from.col < index ? index - 1 : index;
+            next[row].splice(Math.max(0, target), 0, moving);
             commit(next);
-            setSelection({ row, col: rows[row].length, path: [] });
+            setSelection({ row, col: Math.max(0, target), path: [] });
         },
         [rows, commit],
     );
 
+    const handleMoveCell = useCallback(
+        (from: { row: number; col: number }, to: { row: number; col: number }) => {
+            if (from.row === to.row && from.col === to.col) return;
+            const moving = rows[from.row]?.[from.col];
+            if (moving === undefined) return;
+            const next = rows.map((line) => [...line]);
+            next[from.row].splice(from.col, 1);
+            next[to.row].splice(to.col, 0, moving);
+            commit(next);
+            setSelection({ row: to.row, col: to.col, path: [] });
+        },
+        [rows, commit],
+    );
+
+    const handleAddCell = useCallback(
+        (row: number, payload?: DropPayload) => {
+            // 拖已有的字/函数过来：直接把它放进新格子，而不是只建一个空格
+            if (payload?.node !== undefined) {
+                const taken = takeNode(payload.node);
+                if (taken === null) return;
+                let targetRow = taken.removedRow !== null && taken.removedRow < row ? row - 1 : row;
+                targetRow = Math.max(0, Math.min(targetRow, taken.grid.length - 1));
+                taken.grid[targetRow].push(taken.node);
+                commit(taken.grid);
+                setSelection({ row: targetRow, col: taken.grid[targetRow].length - 1, path: [] });
+                return;
+            }
+            if (payload?.cell !== undefined) {
+                handleMoveCellTo(payload.cell, row, rows[row]?.length ?? 0);
+                return;
+            }
+
+            let cell: EditorNode = { kind: 'empty' };
+            if (payload?.word !== undefined && dictionary.get(payload.word) !== undefined) {
+                cell = { kind: 'word', word: payload.word };
+            } else if (payload?.fn !== undefined) {
+                cell = wrapWith({ kind: 'empty' }, payload.fn);
+            }
+            const next = rows.map((line, r) => (r === row ? [...line, cell] : line));
+            commit(next);
+            setSelection({ row, col: next[row].length - 1, path: [] });
+        },
+        [rows, commit, takeNode, handleMoveCellTo],
+    );
+
     const handleAddRow = useCallback(
         (payload?: DropPayload) => {
+            if (payload?.node !== undefined) {
+                const taken = takeNode(payload.node);
+                if (taken === null) return;
+                taken.grid.push([taken.node]);
+                commit(taken.grid);
+                setSelection({ row: taken.grid.length - 1, col: 0, path: [] });
+                return;
+            }
+            if (payload?.cell !== undefined) {
+                const moving = rows[payload.cell.row]?.[payload.cell.col];
+                if (moving === undefined) return;
+                const next = rows.map((line) => [...line]);
+                next[payload.cell.row].splice(payload.cell.col, 1);
+                if (next[payload.cell.row].length === 0 && next.length > 1) {
+                    next.splice(payload.cell.row, 1);
+                }
+                next.push([moving]);
+                commit(next);
+                setSelection({ row: next.length - 1, col: 0, path: [] });
+                return;
+            }
+
             let cell: EditorNode = { kind: 'empty' };
-            if (payload?.word && dictionary.get(payload.word)) {
+            if (payload?.word !== undefined && dictionary.get(payload.word) !== undefined) {
                 cell = { kind: 'word', word: payload.word };
-            } else if (payload?.fn) {
+            } else if (payload?.fn !== undefined) {
                 cell = wrapWith({ kind: 'empty' }, payload.fn);
             }
             const next = [...rows.map((line) => [...line]), [cell]];
             commit(next);
-            setSelection({ row: rows.length, col: 0, path: [] });
+            setSelection({ row: next.length - 1, col: 0, path: [] });
         },
-        [rows, commit],
+        [rows, commit, takeNode],
     );
 
     const handleDeleteCell = useCallback(
@@ -416,29 +508,15 @@ export default function App() {
         (row: number, index: number, payload: DropPayload) => {
             let cell: EditorNode = { kind: 'empty' };
             if (payload.node !== undefined) {
-                const sourceCell = rows[payload.node.row]?.[payload.node.col];
-                if (sourceCell === undefined) return;
-                const source = nodeAtPath(sourceCell, payload.node.path);
-                if (source === null) return;
-
-                const cleared = updateAt(sourceCell, payload.node.path, () => ({ kind: 'empty' }));
-                const next = rows.map((line) => [...line]);
-                next[payload.node.row][payload.node.col] = cleared;
-                if (cleared.kind === 'empty') {
-                    next[payload.node.row].splice(payload.node.col, 1);
-                    if (next[payload.node.row].length === 0 && next.length > 1) {
-                        next.splice(payload.node.row, 1);
-                    }
-                }
-                let insertIndex = index;
-                if (payload.node.row === row && cleared.kind === 'empty' && payload.node.col < index) {
-                    insertIndex -= 1;
-                }
-                const targetRow = Math.min(row, next.length - 1);
-                insertIndex = Math.max(0, Math.min(insertIndex, next[targetRow].length));
-                next[targetRow].splice(insertIndex, 0, source);
-                commit(next);
-                setSelection({ row: targetRow, col: insertIndex, path: [] });
+                const taken = takeNode(payload.node);
+                if (taken === null) return;
+                let targetRow = payload.node.row === row && taken.removedRow === null ? row : row;
+                if (taken.removedRow !== null && taken.removedRow < targetRow) targetRow -= 1;
+                targetRow = Math.max(0, Math.min(targetRow, taken.grid.length - 1));
+                const index2 = Math.max(0, Math.min(index, taken.grid[targetRow].length));
+                taken.grid[targetRow].splice(index2, 0, taken.node);
+                commit(taken.grid);
+                setSelection({ row: targetRow, col: index2, path: [] });
                 return;
             }
             if (payload.word !== undefined && dictionary.get(payload.word) !== undefined) {
@@ -451,34 +529,6 @@ export default function App() {
             );
             commit(next);
             setSelection({ row, col: index, path: [] });
-        },
-        [rows, commit],
-    );
-
-    const handleMoveCellTo = useCallback(
-        (from: { row: number; col: number }, row: number, index: number) => {
-            const moving = rows[from.row]?.[from.col];
-            if (moving === undefined) return;
-            const next = rows.map((line) => [...line]);
-            next[from.row].splice(from.col, 1);
-            const target = from.row === row && from.col < index ? index - 1 : index;
-            next[row].splice(Math.max(0, target), 0, moving);
-            commit(next);
-            setSelection({ row, col: Math.max(0, target), path: [] });
-        },
-        [rows, commit],
-    );
-
-    const handleMoveCell = useCallback(
-        (from: { row: number; col: number }, to: { row: number; col: number }) => {
-            if (from.row === to.row && from.col === to.col) return;
-            const moving = rows[from.row]?.[from.col];
-            if (moving === undefined) return;
-            const next = rows.map((line) => [...line]);
-            next[from.row].splice(from.col, 1);
-            next[to.row].splice(to.col, 0, moving);
-            commit(next);
-            setSelection({ row: to.row, col: to.col, path: [] });
         },
         [rows, commit],
     );
@@ -844,23 +894,38 @@ export default function App() {
                                             </Text>
                                             <Space>
                                                 {selectedSubNode?.kind === 'exp' ? (
-                                                    <Space.Compact>
-                                                        <Button
-                                                            size="small"
-                                                            onClick={() => setExpPower(selectedSubNode.power - 1)}
-                                                        >
-                                                            −
-                                                        </Button>
-                                                        <Button size="small" disabled>
-                                                            指数 +{selectedSubNode.power}
-                                                        </Button>
-                                                        <Button
-                                                            size="small"
-                                                            onClick={() => setExpPower(selectedSubNode.power + 1)}
-                                                        >
-                                                            +
-                                                        </Button>
-                                                    </Space.Compact>
+                                                    <Space size={6}>
+                                                        <Text type="secondary" style={{ fontSize: 12 }}>
+                                                            指数
+                                                        </Text>
+                                                        <Space.Compact>
+                                                            <Button
+                                                                size="small"
+                                                                onClick={() => setExpPower(selectedSubNode.power - 1)}
+                                                            >
+                                                                −
+                                                            </Button>
+                                                            <InputNumber
+                                                                size="small"
+                                                                min={-3}
+                                                                max={6}
+                                                                controls={false}
+                                                                value={selectedSubNode.power}
+                                                                onChange={(value) => {
+                                                                    if (typeof value === 'number') {
+                                                                        setExpPower(value);
+                                                                    }
+                                                                }}
+                                                                style={{ width: 56 }}
+                                                            />
+                                                            <Button
+                                                                size="small"
+                                                                onClick={() => setExpPower(selectedSubNode.power + 1)}
+                                                            >
+                                                                +
+                                                            </Button>
+                                                        </Space.Compact>
+                                                    </Space>
                                                 ) : null}
                                                 {selectedModifiers.length > 0 ? (
                                                     <Select

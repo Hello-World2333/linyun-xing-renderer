@@ -907,12 +907,12 @@ body {
 }
 
 .nbox-overlay {
-    border: 1px dashed transparent;
+    border: 1px solid transparent;
     border-radius: 6px;
 }
 
-.nbox-overlay:hover {
-    border-color: rgba(217, 179, 108, 0.45);
+.nbox-overlay.nbox-hover {
+    border-color: rgba(217, 179, 108, 0.6);
 }
 
 
@@ -1023,4 +1023,43 @@ body {
 
 .nbox-head:hover {
     background: #24242d;
+}
+
+/* 函数参数位置：填了东西也保留一个细实线框 */
+.nbox-param {
+    outline: 1px solid rgba(217, 179, 108, 0.28);
+    outline-offset: 0;
+    border-radius: 3px;
+}
+
+.nbox-param.nbox-selected {
+    outline-color: rgba(255, 230, 179, 0.85);
+}
+
+/* 悬停/选中时标题栏跟着一起高亮，让整框（含标题栏）看起来是一个整体 */
+.nbox-hover > .nbox-head {
+    background: #24242d;
+    border-color: #d9b36c;
+}
+
+.nbox-selected > .nbox-head {
+    background: #d9b36c;
+    color: #1b1b1b;
+    border-color: #d9b36c;
+}
+
+/* 鼠标悬停时，函数框连同标题栏一起高亮（框本身已经包含标题栏高度） */
+.nbox-fn:hover {
+    border-color: rgba(255, 230, 179, 0.55);
+}
+
+.nbox-fn:hover > .nbox-head {
+    background: #24242d;
+    border-color: #d9b36c;
+    color: #ffe6b3;
+}
+
+.nbox-overlay:hover {
+    border-style: solid;
+    border-color: rgba(217, 179, 108, 0.55);
 }

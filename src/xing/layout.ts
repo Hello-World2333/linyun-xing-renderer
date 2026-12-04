@@ -97,7 +97,7 @@ interface LayoutNode {
     draws: Map<string, Shape>;
 }
 
-function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
+function layoutNode(node: EditorNode, dict: Dictionary, spreadOver: boolean): LayoutNode {
     if (node.kind === 'word') {
         const shape = dict.shape(node.word);
         return { shape, ghost: shape.map(() => false), regions: [], draws: new Map([['', shape]]) };
@@ -108,10 +108,12 @@ function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
     }
 
     if (node.kind === 'bin') {
-        const left = layoutNode(node.a, dict);
-        const right = layoutNode(node.b, dict);
+        const left = layoutNode(node.a, dict, spreadOver);
+        const right = layoutNode(node.b, dict, spreadOver);
         const flags = node.rawMod ?? (node.mod === undefined ? '' : MODIFIER_FLAGS[node.mod]);
-        const placed = composePlaced(left.shape, right.shape, node.op, flags);
+        // 完全重叠在编辑器里拆成左右两块，否则根本没法分别拖入两个参数
+        const relation = spreadOver && node.op === 'over' ? 'lr' : node.op;
+        const placed = composePlaced(left.shape, right.shape, relation, flags);
 
         const regions: Region[] = [];
         const draws = new Map<string, Shape>();
@@ -152,7 +154,7 @@ function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
     }
 
     // 一元结构
-    const child = layoutNode(node.a, dict);
+    const child = layoutNode(node.a, dict, spreadOver);
     const childStrokes = child.shape.length;
     const childBox = bounds(child.shape);
     const regions: Region[] = [];
@@ -174,11 +176,12 @@ function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
         const base = normalize(child.shape);
         const result = exponent(child.shape, node.power);
         addChild(base);
+        const expGhost = [...child.ghost, ...new Array(result.length - childStrokes).fill(false)];
         return {
             shape: result,
-            ghost: [...child.ghost, ...new Array(result.length - childStrokes).fill(false)],
+            ghost: expGhost,
             regions,
-            draws: new Map([['', result]]),
+            draws: new Map([['', result.filter((_, index) => !expGhost[index])]]),
         };
     }
 
@@ -187,26 +190,38 @@ function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
         const resultBox = bounds(result);
         const xf = transformBetween(childBox, resultBox, node.op !== 'fud', node.op !== 'flr');
         addChild(result, xf);
-        return { shape: result, ghost: child.ghost, regions, draws: new Map([['', result]]) };
+        return {
+            shape: result,
+            ghost: child.ghost,
+            regions,
+            draws: new Map([['', result.filter((_, index) => !child.ghost[index])]]),
+        };
     }
 
     const result = repeat(child.shape, node.op as UnOp);
     const firstCopy: Shape = result.slice(0, childStrokes);
     addChild(firstCopy);
+    const repeatGhost = result.map(
+        (_, index) => child.ghost[index % Math.max(1, childStrokes)] ?? false,
+    );
     return {
         shape: result,
-        ghost: result.map((_, index) => child.ghost[index % Math.max(1, childStrokes)] ?? false),
+        ghost: repeatGhost,
         regions,
-        draws: new Map([['', result]]),
+        draws: new Map([['', result.filter((_, index) => !repeatGhost[index])]]),
     };
 }
 
 /** 计算一个格子的可渲染字形和所有可交互区域（坐标已归一化到 [-1,1]）。 */
-export function layoutCell(node: EditorNode, dict: Dictionary): CellLayout {
+export function layoutCell(
+    node: EditorNode,
+    dict: Dictionary,
+    options: { spreadOver?: boolean } = {},
+): CellLayout {
     if (node.kind === 'line')
         return { shape: [], regions: [], frame: { minX: -1, maxX: 1, minY: -1, maxY: 1 }, draws: new Map() };
 
-    const laid = layoutNode(node, dict);
+    const laid = layoutNode(node, dict, options.spreadOver === true);
     if (laid.shape.length === 0) {
         return {
             shape: [],
