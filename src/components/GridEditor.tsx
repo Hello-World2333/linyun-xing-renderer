@@ -5,7 +5,7 @@ import { layoutCell } from '../xing/layout';
 import { bounds } from '../xing/geometry';
 import { shapeToPath } from '../xing/render';
 import { Glyph } from './Glyph';
-import { evalEditor, type EditorNode } from '../xing/editor';
+import type { EditorNode } from '../xing/editor';
 import type { BinOp, UnOp } from '../xing/geometry';
 import { BIN_LABELS, UN_LABELS } from './labels';
 
@@ -252,6 +252,8 @@ interface NodeBoxProps {
     overlay?: boolean;
     /** 这一格在纸面上的位置，拖动节点时要带上。 */
     cellRef: { row: number; col: number };
+    /** 每个节点在 cell 坐标系里的字形（来自 layout，保证比例和线宽一致）。 */
+    draws: Map<string, import('../xing/geometry').Shape>;
 }
 
 function NodeBox({
@@ -268,6 +270,7 @@ function NodeBox({
     originY,
     overlay = false,
     cellRef,
+    draws,
 }: NodeBoxProps) {
     const [hover, setHover] = useState(false);
     const key = pathKey(path);
@@ -362,6 +365,7 @@ function NodeBox({
                                   originY={frameTop}
                                   overlay
                                   cellRef={cellRef}
+                                  draws={draws}
                               />
                           );
                       })
@@ -385,6 +389,7 @@ function NodeBox({
                                   originY={frameTop}
                                   overlay
                                   cellRef={cellRef}
+                                  draws={draws}
                               />
                           );
                       })()
@@ -410,9 +415,12 @@ function NodeBox({
     );
 
     if (node.kind === 'word') {
+        const glyph = draws.get(key);
         return shell(
             'nbox-word',
-            <PlacedGlyph shape={dictionary.shape(node.word)} width={contentWidth} height={contentHeight} />,
+            glyph === undefined ? null : (
+                <PlacedGlyph shape={glyph} width={contentWidth} height={contentHeight} />
+            ),
         );
     }
 
@@ -443,6 +451,7 @@ function NodeBox({
                         originX={frameLeft}
                         originY={frameTop}
                         cellRef={cellRef}
+                        draws={draws}
                     />
                 ) : null}
                 {childB ? (
@@ -459,6 +468,7 @@ function NodeBox({
                         originX={frameLeft}
                         originY={frameTop}
                         cellRef={cellRef}
+                        draws={draws}
                     />
                 ) : null}
             </>,
@@ -473,7 +483,7 @@ function NodeBox({
 
     // 一元 / 指数：整块画出来，子部件用透明区域承接拖放
     if (node.kind === 'line') return null;
-    const shape = node.kind === 'un' || node.kind === 'exp' ? evalEditor(node, dictionary) : null;
+    const shape = draws.get(key) ?? null;
     const childBox = boxes.get(pathKey([...path, 0]));
     return shell(
         'nbox-fn nbox-unary',
@@ -496,6 +506,7 @@ function NodeBox({
                     originY={absTop - 0}
                     overlay
                     cellRef={cellRef}
+                    draws={draws}
                 />
             ) : null}
         </>,
@@ -528,6 +539,8 @@ export function CellCanvas({
     size = SIZE,
 }: CellCanvasProps) {
     const layout = useMemo(() => layoutCell(node, dictionary), [node]);
+
+    const draws = useMemo(() => layout.draws, [layout]);
 
     const boxes: Boxes = useMemo(() => {
         const map: Boxes = new Map();
@@ -566,6 +579,7 @@ export function CellCanvas({
                     originX={0}
                     originY={0}
                     cellRef={cellRef}
+                    draws={draws}
                 />
             </div>
         </div>

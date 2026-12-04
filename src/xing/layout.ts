@@ -8,6 +8,7 @@ import {
     type Bounds,
     type Shape,
     type UnOp,
+    type Vec2,
 } from './geometry';
 import type { Dictionary } from './dictionary';
 import type { EditorNode } from './editor';
@@ -27,6 +28,8 @@ export interface CellLayout {
     regions: Region[];
     /** 整字框架（含占位块），用来定位根节点和留白。 */
     frame: Bounds;
+    /** 每个节点自己要在 cell 坐标系里画的字形（key 是相对路径）。 */
+    draws: Map<string, Shape>;
 }
 
 /** 空位用一个单位方块占位，这样合成出来的尺寸就是「一个字大概占多大」。 */
@@ -90,16 +93,18 @@ interface LayoutNode {
     /** 每一笔是不是占位块。 */
     ghost: boolean[];
     regions: Region[];
+    /** 本节点 / 子孙要画的字形，key 相对本节点。 */
+    draws: Map<string, Shape>;
 }
 
 function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
     if (node.kind === 'word') {
         const shape = dict.shape(node.word);
-        return { shape, ghost: shape.map(() => false), regions: [] };
+        return { shape, ghost: shape.map(() => false), regions: [], draws: new Map([['', shape]]) };
     }
 
     if (node.kind === 'empty' || node.kind === 'line') {
-        return { shape: GHOST, ghost: [true], regions: [] };
+        return { shape: GHOST, ghost: [true], regions: [], draws: new Map() };
     }
 
     if (node.kind === 'bin') {
@@ -109,6 +114,7 @@ function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
         const placed = composePlaced(left.shape, right.shape, node.op, flags);
 
         const regions: Region[] = [];
+        const draws = new Map<string, Shape>();
 
         const collect = (child: LayoutNode, placedShape: Shape, index: number) => {
             const src = bounds(child.shape);
@@ -126,6 +132,12 @@ function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
                     empty: region.empty,
                 });
             }
+            for (const [key, shape] of child.draws) {
+                const mapped = shape.map((stroke) =>
+                    stroke.map(([x, y]) => [x * xf.sx + xf.ox, y * xf.sy + xf.oy] as Vec2),
+                );
+                draws.set(`${index}${key === '' ? '' : `.${key}`}`, mapped);
+            }
         };
 
         collect(left, placed.a, 0);
@@ -135,6 +147,7 @@ function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
             shape: [...placed.a, ...placed.b],
             ghost: [...left.ghost, ...right.ghost],
             regions,
+            draws,
         };
     }
 
@@ -161,7 +174,12 @@ function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
         const base = normalize(child.shape);
         const result = exponent(child.shape, node.power);
         addChild(base);
-        return { shape: result, ghost: [...child.ghost, ...new Array(result.length - childStrokes).fill(false)], regions };
+        return {
+            shape: result,
+            ghost: [...child.ghost, ...new Array(result.length - childStrokes).fill(false)],
+            regions,
+            draws: new Map([['', result]]),
+        };
     }
 
     if (node.op === 'flr' || node.op === 'fud' || node.op === 'fb') {
@@ -169,7 +187,7 @@ function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
         const resultBox = bounds(result);
         const xf = transformBetween(childBox, resultBox, node.op !== 'fud', node.op !== 'flr');
         addChild(result, xf);
-        return { shape: result, ghost: child.ghost, regions };
+        return { shape: result, ghost: child.ghost, regions, draws: new Map([['', result]]) };
     }
 
     const result = repeat(child.shape, node.op as UnOp);
@@ -179,13 +197,14 @@ function layoutNode(node: EditorNode, dict: Dictionary): LayoutNode {
         shape: result,
         ghost: result.map((_, index) => child.ghost[index % Math.max(1, childStrokes)] ?? false),
         regions,
+        draws: new Map([['', result]]),
     };
 }
 
 /** 计算一个格子的可渲染字形和所有可交互区域（坐标已归一化到 [-1,1]）。 */
 export function layoutCell(node: EditorNode, dict: Dictionary): CellLayout {
     if (node.kind === 'line')
-        return { shape: [], regions: [], frame: { minX: -1, maxX: 1, minY: -1, maxY: 1 } };
+        return { shape: [], regions: [], frame: { minX: -1, maxX: 1, minY: -1, maxY: 1 }, draws: new Map() };
 
     const laid = layoutNode(node, dict);
     if (laid.shape.length === 0) {
@@ -193,6 +212,7 @@ export function layoutCell(node: EditorNode, dict: Dictionary): CellLayout {
             shape: [],
             regions: [],
             frame: { minX: -1, maxX: 1, minY: -1, maxY: 1 },
+            draws: new Map(),
         };
     }
 
@@ -221,10 +241,21 @@ export function layoutCell(node: EditorNode, dict: Dictionary): CellLayout {
         .filter((_, index) => !laid.ghost[index])
         .map((stroke) => stroke.map(([x, y]) => [x * xf.sx + xf.ox, y * xf.sy + xf.oy] as const));
 
+    const draws = new Map<string, Shape>();
+    for (const [key, shape] of laid.draws) {
+        draws.set(
+            key,
+            shape.map((stroke) =>
+                stroke.map(([x, y]) => [x * xf.sx + xf.ox, y * xf.sy + xf.oy] as Vec2),
+            ),
+        );
+    }
+
     return {
         shape: ink.map((stroke) => stroke.map(([x, y]) => [x, y])),
         regions: laid.regions.map((region) => ({ ...region, box: applyXf(xf, region.box) })),
         frame: normBox,
+        draws,
     };
 }
 
