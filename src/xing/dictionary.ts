@@ -10,9 +10,11 @@ import {
     type UnOp,
 } from './geometry';
 
+import { canonicalWordName } from './wordNames';
+
 /** 词典里的一条词。字段与社区词典 CSV 对齐。 */
 export interface WordEntry {
-    /** 英文键名（游戏内部词条名，可能带前导冒号，如 ":1e1"）。 */
+    /** 符合 DSL 字符集的词条名（例如 1e1、1en1）。 */
     word: string;
     /** 中文名。 */
     zh: string;
@@ -43,12 +45,12 @@ export interface WordEntry {
 const isBinOp = (value: string): value is BinOp => (BIN_OPS as string[]).includes(value);
 const isUnOp = (value: string): value is UnOp => (UN_OPS as string[]).includes(value);
 
-/** 拆出指数词的真身：":1e1" -> { base: "1", power: 1 }。 */
+/** 拆出指数词：1e1 / 1en1，兼容旧游戏键名 :1e-1。 */
 export function parseExpWord(word: string): { base: string; power: number } | null {
-    const plain = word.replace(/^:/, '');
-    const match = /^(.+?)e([+-]?\d+)$/.exec(plain);
+    const plain = canonicalWordName(word);
+    const match = /^(.+?)e(n?)(\d+)$/.exec(plain);
     if (!match) return null;
-    const power = Number(match[2]);
+    const power = Number(match[3]) * (match[2] === 'n' ? -1 : 1);
     if (!Number.isFinite(power)) return null;
     return { base: match[1], power };
 }
@@ -66,7 +68,7 @@ export class Dictionary {
     }
 
     get(word: string): WordEntry | undefined {
-        return this.byWord.get(word);
+        return this.byWord.get(canonicalWordName(word));
     }
 
     /** 基础字（独体笔画）。 */
@@ -76,6 +78,7 @@ export class Dictionary {
 
     /** 递归求一个词的字形。 */
     shape(word: string): Shape {
+        word = canonicalWordName(word);
         const cached = this.shapeCache.get(word);
         if (cached) return cached;
 
@@ -118,6 +121,7 @@ export class Dictionary {
      * 叶节点直接用词名，所以 "ud(heart think)" 和词典里的 love 会得到同一个键。
      */
     key(word: string): string {
+        word = canonicalWordName(word);
         const cached = this.keyCache.get(word);
         if (cached !== undefined) return cached;
 

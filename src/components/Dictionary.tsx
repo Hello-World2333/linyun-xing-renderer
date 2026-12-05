@@ -457,6 +457,10 @@ export function HelpModal({ open, onClose }: { open: boolean; onClose: () => voi
                 )}
             />
 
+            <Paragraph>
+                数字词使用 <Text code>1e1</Text>（七）和 <Text code>1en1</Text>（七分之一）等名字，
+                其中 <Text code>n</Text> 表示负指数；词名不使用冒号或连字符。单位词的连接符使用下划线，例如 <Text code>meter_1</Text>。
+            </Paragraph>
             <Title level={5}>4. 排版</Title>
             <Paragraph>
                 每格一个表达式，格与格之间用空格分隔；<Text code>|</Text> 是空格子，

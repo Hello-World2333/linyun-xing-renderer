@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Empty, Modal, Progress, Space, Typography } from 'antd';
 import { DeleteOutlined, SearchOutlined } from '@ant-design/icons';
 import { WORDS } from '../data';
-import { makeSignature, similarityShifted, type Signature } from '../xing/signature';
+import { makeSignature, similarityHandwriting, type Signature } from '../xing/signature';
 import type { Vec2 } from '../xing/geometry';
 import { WordGlyph } from './Glyph';
 
@@ -120,7 +120,7 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
         for (const entry of WORDS) {
             const sig = index.get(entry.word);
             if (sig === undefined) continue;
-            const score = similarityShifted(signature, sig, 2);
+            const score = similarityHandwriting(signature, sig);
             if (score > 0.25) scored.push({ word: entry.word, zh: entry.zh, score });
         }
         scored.sort((a, b) => b.score - a.score);

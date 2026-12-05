@@ -6,6 +6,7 @@ import {
     ConfigProvider,
     Input,
     InputNumber,
+    Modal,
     Popconfirm,
     Segmented,
     Select,
@@ -46,7 +47,7 @@ import {
 import { normalize, MODIFIER_FLAGS, type BinOp, type Modifier, type Shape } from './xing/geometry';
 import { makeSignature, similarity, type Signature } from './xing/signature';
 import { sentenceToSvg, shapeToSvg } from './xing/render';
-import { layoutCell } from './xing/layout';
+import { layoutSentenceCell } from './xing/layout';
 import { Palette } from './components/Palette';
 import {
     CellCanvas,
@@ -60,6 +61,9 @@ import {
 import { DictionaryPanel, HelpModal, WordDrawer, type MatchResult } from './components/Dictionary';
 import { HandwritingSearch } from './components/HandwritingSearch';
 import { MODIFIER_LABELS } from './components/labels';
+
+import { encodeSpoilerDsl, decodeSpoilerDsl } from './xing/share';
+import { canonicalWordName } from './xing/wordNames';
 
 const { Text } = Typography;
 
@@ -82,7 +86,9 @@ function loadStoredRows(): EditorNode[][] | null {
     try {
         const raw = window.localStorage.getItem(STORAGE_KEY);
         if (raw === null) return null;
-        const parsed: unknown = JSON.parse(raw);
+        const parsed: unknown = JSON.parse(raw, (key, value: unknown) =>
+            key === 'word' && typeof value === 'string' ? canonicalWordName(value) : value,
+        );
         if (!Array.isArray(parsed) || parsed.length === 0) return null;
         const rows: EditorNode[][] = [];
         for (const row of parsed) {
@@ -100,7 +106,9 @@ function loadClip(): EditorNode[] {
     try {
         const raw = window.localStorage.getItem(CLIP_KEY);
         if (raw === null) return [];
-        const parsed: unknown = JSON.parse(raw);
+        const parsed: unknown = JSON.parse(raw, (key, value: unknown) =>
+            key === 'word' && typeof value === 'string' ? canonicalWordName(value) : value,
+        );
         if (!Array.isArray(parsed) || !parsed.every(isEditorNode)) return [];
         return parsed as EditorNode[];
     } catch {
@@ -116,7 +124,7 @@ function loadNotes(): Record<string, string> {
         if (parsed === null || typeof parsed !== 'object') return {};
         const notes: Record<string, string> = {};
         for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-            if (typeof value === 'string' && value !== '') notes[key] = value;
+            if (typeof value === 'string' && value !== '') notes[dictionary.get(key)?.word ?? key] = value;
         }
         return notes;
     } catch {
@@ -232,6 +240,10 @@ export default function App() {
     const [clip, setClip] = useState<EditorNode[]>(() => loadClip());
     const [notes, setNotes] = useState<Record<string, string>>(() => loadNotes());
     const [hwOpen, setHwOpen] = useState(false);
+    const [shareOpen, setShareOpen] = useState(false);
+    const [shareText, setShareText] = useState('');
+    const [shareError, setShareError] = useState<string | null>(null);
+    const [copyStatus, setCopyStatus] = useState<string | null>(null);
     const historyRef = useRef<{ past: Snapshot[]; future: Snapshot[] }>({
         past: [],
         future: [],
@@ -394,7 +406,7 @@ export default function App() {
                 const incoming = data.notes ?? (data as Record<string, unknown>);
                 const merged: Record<string, string> = {};
                 for (const [key, value] of Object.entries(incoming)) {
-                    if (typeof value === 'string' && value !== '') merged[key] = value;
+                    if (typeof value === 'string' && value !== '') merged[dictionary.get(key)?.word ?? key] = value;
                 }
                 if (Object.keys(merged).length === 0) return;
                 setNotes((current) => ({ ...current, ...merged }));
@@ -1161,7 +1173,7 @@ export default function App() {
         (format: 'svg' | 'png') => {
             const palette = THEMES[themeName];
             const shapes = rows.map((row) =>
-                row.map((cell) => layoutCell(cell, dictionary).shape),
+                row.map((cell) => layoutSentenceCell(cell, dictionary).shape),
             );
             const svg = sentenceToSvg(shapes, {
                 cell: 256,
@@ -1198,9 +1210,34 @@ export default function App() {
         [rows, themeName],
     );
 
-    const copyDsl = useCallback(() => {
-        void navigator.clipboard?.writeText(dsl);
+    const copyDsl = useCallback(async (spoiler = false) => {
+        try {
+            if (spoiler) parseDsl(dsl, dictionary);
+            const text = spoiler ? encodeSpoilerDsl(dsl) : dsl;
+            if (!navigator.clipboard) throw new Error('当前浏览器无法访问剪贴板，请在本机或 HTTPS 下使用');
+            await navigator.clipboard.writeText(text);
+            setCopyStatus(spoiler ? '已复制防剧透分享码' : '已复制 DSL');
+        } catch (error) {
+            setCopyStatus(error instanceof Error ? error.message : String(error));
+        }
     }, [dsl]);
+
+    const pasteSpoilerDsl = () => {
+        try {
+            const decoded = decodeSpoilerDsl(shareText);
+            const next = normalizeGrid(rowsFromDsl(decoded));
+            pushHistory({ rows, clip });
+            applySnapshot(next);
+            setSelection({ row: 0, col: 0, path: [] });
+            setView('edit');
+            setMobilePanel('editor');
+            setShareOpen(false);
+            setShareText('');
+            setShareError(null);
+        } catch (error) {
+            setShareError(error instanceof Error ? error.message : String(error));
+        }
+    };
 
     const exportSvg = useCallback(() => {
         if (selectedShape === null) return;
@@ -1345,7 +1382,7 @@ export default function App() {
                                             >
                                                 重做
                                             </Button>
-                                            <Button size="small" icon={<CopyOutlined />} onClick={copyDsl}>
+                                            <Button size="small" icon={<CopyOutlined />} onClick={() => void copyDsl()}>
                                                 复制 DSL
                                             </Button>
                                             <Button
@@ -1654,6 +1691,10 @@ export default function App() {
                             <div className="panel">
                                 <div className="panel-title">
                                     <span>DSL</span>
+                                    <Space wrap>
+                                        <Button size="small" onClick={() => void copyDsl(true)}>防剧透复制</Button>
+                                        <Button size="small" onClick={() => { setShareOpen(true); setShareError(null); }}>防剧透粘贴</Button>
+                                    </Space>
                                     {dslError !== null ? (
                                         <Tag color="red">语法错误</Tag>
                                     ) : incomplete ? (
@@ -1664,6 +1705,7 @@ export default function App() {
                                         <Tag color="green">语法正确</Tag>
                                     )}
                                 </div>
+                                {copyStatus !== null ? <Alert closable onClose={() => setCopyStatus(null)} title={copyStatus} style={{ marginBottom: 8 }} /> : null}
                                 <Input.TextArea
                                     className="dsl-input"
                                     value={dsl}
@@ -1750,6 +1792,14 @@ export default function App() {
                         }}
                         onOpen={setDrawerWord}
                     />
+                    <Modal title="防剧透粘贴" open={shareOpen} onCancel={() => setShareOpen(false)}
+                        okText="解码并替换书写板" cancelText="取消" onOk={pasteSpoilerDsl}>
+                        <p>粘贴全大写十六进制分享码（无前缀）。确认后替换书写板，可撤销恢复。</p>
+                        <Input.TextArea aria-label="防剧透分享码" value={shareText}
+                            onChange={(event) => { setShareText(event.target.value); setShareError(null); }}
+                            autoSize={{ minRows: 4, maxRows: 10 }} spellCheck={false} />
+                        {shareError !== null ? <Alert type="error" title={shareError} style={{ marginTop: 8 }} /> : null}
+                    </Modal>
                     <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
                     <HandwritingSearch
                         open={hwOpen}

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Tag } from 'antd';
 import { CopyOutlined } from '@ant-design/icons';
 import { dictionary } from '../data';
-import { layoutCell } from '../xing/layout';
+import { layoutCell, layoutSentenceCell } from '../xing/layout';
 import { bounds } from '../xing/geometry';
-import { shapeToPath } from '../xing/render';
+import { sentenceMetrics, shapeToPath } from '../xing/render';
 import { Glyph } from './Glyph';
 import type { EditorNode } from '../xing/editor';
 import type { BinOp, UnOp } from '../xing/geometry';
@@ -589,8 +589,8 @@ function NodeBox({
                     onSelect={onSelect}
                     onDropAt={onDropAt}
                     depth={depth + 1}
-                    originX={absLeft - 0}
-                    originY={absTop - 0}
+                    originX={absLeft}
+                    originY={ownFrameTop}
                     overlay
                     cellRef={cellRef}
                     draws={draws}
@@ -647,23 +647,14 @@ export function CellCanvas({
         const walk = (node: EditorNode, path: number[]): number => {
             const key = pathKey(path);
             const top = contentTop(path);
-            if (node.kind === 'bin') {
+            if (node.kind === 'bin' || node.kind === 'un' || node.kind === 'exp') {
+                // 所有函数都要先计算后代，父标题必须位于子框（含标题）之上。
+                const children = node.kind === 'bin' ? [node.a, node.b] : [node.a];
                 let highest = top;
-                const children: [EditorNode, number][] = [
-                    [node.a, 0],
-                    [node.b, 1],
-                ];
-                for (const [child, index] of children) {
-                    if (child.kind === 'bin' || child.kind === 'un' || child.kind === 'exp') {
-                        highest = Math.min(highest, walk(child, [...path, index]));
-                    }
-                }
+                children.forEach((child, index) => {
+                    highest = Math.min(highest, walk(child, [...path, index]));
+                });
                 const frameTop = highest - HEADER_H;
-                map.set(key, frameTop);
-                return frameTop;
-            }
-            if (node.kind === 'un' || node.kind === 'exp') {
-                const frameTop = top - HEADER_H;
                 map.set(key, frameTop);
                 return frameTop;
             }
@@ -765,7 +756,70 @@ export function GridEditor({
     };
 
     const scrollRef = useRef<HTMLDivElement>(null);
-    const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+    const panRef = useRef<{
+        pointerId: number;
+        button: number;
+        x: number;
+        y: number;
+        left: number;
+        top: number;
+        element: HTMLDivElement;
+    } | null>(null);
+
+    const stopPan = useCallback(() => {
+        const pan = panRef.current;
+        if (!pan) return;
+        panRef.current = null;
+        pan.element.classList.remove('grid-panning');
+        if (pan.element.hasPointerCapture(pan.pointerId)) {
+            pan.element.releasePointerCapture(pan.pointerId);
+        }
+    }, []);
+
+    useEffect(() => {
+        const move = (event: PointerEvent) => {
+            const pan = panRef.current;
+            if (!pan || event.pointerId !== pan.pointerId) return;
+            // 某些平台可能漏发松键事件；下一次移动也能终止平移。
+            const buttonMask = pan.button === 1 ? 4 : 1;
+            if ((event.buttons & buttonMask) === 0) {
+                stopPan();
+                return;
+            }
+            event.preventDefault();
+            pan.element.scrollLeft = pan.left - (event.clientX - pan.x);
+            pan.element.scrollTop = pan.top - (event.clientY - pan.y);
+        };
+        const endPointer = (event: PointerEvent) => {
+            if (event.pointerId === panRef.current?.pointerId) stopPan();
+        };
+        const mouseUp = (event: MouseEvent) => {
+            // 多键同时按下时，pointerup 只在最后一个键松开时触发。
+            if (event.button !== panRef.current?.button) return;
+            if (event.button === 1) event.preventDefault();
+            stopPan();
+        };
+        const visibility = () => {
+            if (document.visibilityState !== 'visible') stopPan();
+        };
+        window.addEventListener('pointermove', move, { capture: true, passive: false });
+        window.addEventListener('pointerup', endPointer, true);
+        window.addEventListener('pointercancel', endPointer, true);
+        window.addEventListener('lostpointercapture', endPointer, true);
+        window.addEventListener('mouseup', mouseUp, true);
+        window.addEventListener('blur', stopPan);
+        document.addEventListener('visibilitychange', visibility);
+        return () => {
+            stopPan();
+            window.removeEventListener('pointermove', move, true);
+            window.removeEventListener('pointerup', endPointer, true);
+            window.removeEventListener('pointercancel', endPointer, true);
+            window.removeEventListener('lostpointercapture', endPointer, true);
+            window.removeEventListener('mouseup', mouseUp, true);
+            window.removeEventListener('blur', stopPan);
+            document.removeEventListener('visibilitychange', visibility);
+        };
+    }, [stopPan]);
 
     // 新增格子/行之后，把选中的那格滚进可视区
     useEffect(() => {
@@ -798,31 +852,26 @@ export function GridEditor({
         if (event.pointerType !== 'mouse') return;
         const el = scrollRef.current;
         if (!el) return;
-        const target = event.target as HTMLElement;
+        const target = event.target;
         const blank =
             target === el ||
-            target.classList.contains('grid-row') ||
-            target.classList.contains('grid-scroll');
+            (target instanceof Element &&
+                (target.classList.contains('grid-row') || target.classList.contains('grid-scroll')));
         if (event.button !== 1 && !(event.button === 0 && blank)) return;
 
         event.preventDefault();
-        panRef.current = { x: event.clientX, y: event.clientY, left: el.scrollLeft, top: el.scrollTop };
-
-        const move = (moveEvent: MouseEvent) => {
-            const pan = panRef.current;
-            if (!pan) return;
-            el.scrollLeft = pan.left - (moveEvent.clientX - pan.x);
-            el.scrollTop = pan.top - (moveEvent.clientY - pan.y);
-        };
-        const up = () => {
-            panRef.current = null;
-            window.removeEventListener('mousemove', move);
-            window.removeEventListener('mouseup', up);
-            el.classList.remove('grid-panning');
+        stopPan();
+        panRef.current = {
+            pointerId: event.pointerId,
+            button: event.button,
+            x: event.clientX,
+            y: event.clientY,
+            left: el.scrollLeft,
+            top: el.scrollTop,
+            element: el,
         };
         el.classList.add('grid-panning');
-        window.addEventListener('mousemove', move);
-        window.addEventListener('mouseup', up);
+        el.setPointerCapture(event.pointerId);
     };
 
     return (
@@ -830,8 +879,17 @@ export function GridEditor({
             <div
                 className="grid-scroll"
                 ref={scrollRef}
-                onPointerDown={startPan}
-                onAuxClick={(event) => event.preventDefault()}
+                onPointerDownCapture={startPan}
+                // Linux 的 PRIMARY 粘贴由兼容鼠标事件触发，需要在子节点之前取消。
+                onMouseDownCapture={(event) => {
+                    if (event.button === 1 || panRef.current) event.preventDefault();
+                }}
+                onMouseUpCapture={(event) => {
+                    if (event.button === 1) event.preventDefault();
+                }}
+                onAuxClickCapture={(event) => {
+                    if (event.button === 1) event.preventDefault();
+                }}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={(event) => {
                     const payload = readPayload(event);
@@ -1050,7 +1108,7 @@ interface RenderViewProps {
 /** 渲染视图：只显示最终效果，等比、无编辑痕迹。 */
 export function RenderView({ rows, fg, bg, size = 148, highlight, onPick }: RenderViewProps) {
     // 游戏里横向步进 1.0（字挨着字），纵向步进 1.5（行间留半个格）
-    const lineGap = Math.round(size * 0.5);
+    const { inset, lineGap } = sentenceMetrics(size);
     return (
         <div className="render-view" style={{ background: bg, gap: lineGap }}>
             {rows.map((row, rowIndex) => (
@@ -1060,17 +1118,18 @@ export function RenderView({ rows, fg, bg, size = 148, highlight, onPick }: Rend
                     style={{ gap: 0, minHeight: row.length === 0 ? size : undefined }}
                 >
                     {row.map((cell, colIndex) => {
-                        const layout = layoutCell(cell, dictionary);
+                        const layout = layoutSentenceCell(cell, dictionary);
                         const selected =
                             highlight?.row === rowIndex && highlight?.col === colIndex;
                         return (
                             <div
                                 key={`${rowIndex}-${colIndex}`}
                                 className={`render-cell ${selected ? 'render-cell-selected' : ''}`}
+                                style={{ padding: Math.max(0, inset - 1) }}
                                 onClick={() => onPick?.(rowIndex, colIndex)}
                             >
                                 {layout.shape.length > 0 ? (
-                                    <Glyph shape={layout.shape} size={size} stroke={fg} />
+                                    <Glyph shape={layout.shape} size={size} stroke={fg} normalize={false} />
                                 ) : (
                                     <div style={{ width: size, height: size }} />
                                 )}

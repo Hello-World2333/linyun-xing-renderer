@@ -1,8 +1,15 @@
 import raw from './words.json';
 import { Dictionary, type WordEntry } from '../xing/dictionary';
 
-/** 全部词条（1408 个），来自社区中文词典。 */
-export const WORDS = raw as WordEntry[];
+import { canonicalWordName } from '../xing/wordNames';
+
+/** 原始游戏键名保留在数据中，对外使用符合 DSL 字符集的词名。 */
+export const WORDS: WordEntry[] = (raw as WordEntry[]).map((entry) => ({
+    ...entry,
+    word: canonicalWordName(entry.word),
+    c1: entry.struct === 's' || entry.struct === 'solid' ? entry.c1 : canonicalWordName(entry.c1),
+    c2: canonicalWordName(entry.c2),
+}));
 
 export const dictionary = new Dictionary(WORDS);
 

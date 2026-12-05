@@ -10,7 +10,8 @@ import {
     type Shape,
     type UnOp,
 } from './geometry';
-import type { Dictionary } from './dictionary';
+import { parseExpWord, type Dictionary } from './dictionary';
+import { canonicalWordName } from './wordNames';
 
 /** 句子里的一个节点。 */
 export type Node =
@@ -44,7 +45,7 @@ export function modifiersFor(fn: string): Modifier[] {
     return [];
 }
 
-const WORD_RE = /[A-Za-z0-9_.:]+/y;
+const WORD_RE = /[A-Za-z0-9_.]+/y;
 const NUMBER_RE = /[+-]?\d+(?:\.\d+)?/y;
 
 class Parser {
@@ -195,7 +196,7 @@ export function parseDsl(text: string, dict: Dictionary): Node[] {
 export function nodeToDsl(node: Node): string {
     switch (node.kind) {
         case 'word':
-            return node.word;
+            return canonicalWordName(node.word);
         case 'blank':
             return '|';
         case 'line':
@@ -239,7 +240,7 @@ export function evalNode(node: Node, dict: Dictionary): Shape {
 export function nodeKey(node: Node): string {
     switch (node.kind) {
         case 'word':
-            return node.word;
+            return canonicalWordName(node.word);
         case 'blank':
             return '|';
         case 'line':
@@ -266,12 +267,12 @@ export function nodeFromWord(word: string, dict: Dictionary): Node {
     if (entry === undefined) return { kind: 'word', word };
 
     if (entry.struct === 'exp') {
-        const match = /^:?(.+?)e([+-]?\d+)$/.exec(entry.word);
-        if (match) {
+        const parsed = parseExpWord(entry.word);
+        if (parsed) {
             return {
                 kind: 'exp',
-                a: { kind: 'word', word: match[1] },
-                power: Number(match[2]),
+                a: { kind: 'word', word: parsed.base },
+                power: parsed.power,
             };
         }
         return { kind: 'word', word };

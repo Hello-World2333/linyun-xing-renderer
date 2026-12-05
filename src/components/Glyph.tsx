@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { CSSProperties } from 'react';
-import { normalize, type Shape } from '../xing/geometry';
+import { normalize as normalizeShape, type Shape } from '../xing/geometry';
 import { shapeToPath } from '../xing/render';
 import { dictionary } from '../data';
 
@@ -12,6 +12,8 @@ export interface GlyphProps {
     strokeWidth?: number;
     style?: CSSProperties;
     className?: string;
+    /** layoutSentenceCell 等已布局字形应设为 false，保留句子内偏移。 */
+    normalize?: boolean;
 }
 
 export function Glyph({
@@ -22,9 +24,13 @@ export function Glyph({
     strokeWidth = 0.086,
     style,
     className,
+    normalize = true,
 }: GlyphProps) {
     // 统一按最长边归一化，避免超出 viewBox 被裁掉（缩略图、抽屉、拼字台都用这一处）
-    const path = useMemo(() => (shape ? shapeToPath(normalize(shape)) : ''), [shape]);
+    const path = useMemo(
+        () => (shape ? shapeToPath(normalize ? normalizeShape(shape) : shape) : ''),
+        [shape, normalize],
+    );
     const hasBackground = background !== undefined && background !== 'transparent';
 
     return (

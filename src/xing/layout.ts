@@ -216,7 +216,7 @@ function layoutNode(node: EditorNode, dict: Dictionary, spreadOver: boolean): La
 export function layoutCell(
     node: EditorNode,
     dict: Dictionary,
-    options: { spreadOver?: boolean } = {},
+    options: { spreadOver?: boolean; sentence?: boolean } = {},
 ): CellLayout {
     if (node.kind === 'line')
         return { shape: [], regions: [], frame: { minX: -1, maxX: 1, minY: -1, maxY: 1 }, draws: new Map() };
@@ -240,8 +240,12 @@ export function layoutCell(
     const width = Math.max(refBox.maxX - refBox.minX, 1e-6);
     const height = Math.max(refBox.maxY - refBox.minY, 1e-6);
     const unit = Math.max(width, height) / 2;
-    const cx = (refBox.minX + refBox.maxX) / 2;
-    const cy = (refBox.minY + refBox.maxY) / 2;
+    // ! 独体词的坐标原点是句子内的定位元数据（例如 de 应略高）。
+    // 仅独立句子词保留它；组合结构仍按整个结构的框架居中。
+    const preserveOrigin = options.sentence === true && node.kind === 'word' &&
+        dict.get(node.word)?.mod.includes('!') === true;
+    const cx = preserveOrigin ? 0 : (refBox.minX + refBox.maxX) / 2;
+    const cy = preserveOrigin ? 0 : (refBox.minY + refBox.maxY) / 2;
 
     const xf: Xf = { sx: 1 / unit, sy: 1 / unit, ox: -cx / unit, oy: -cy / unit };
     const normBox = {
@@ -272,6 +276,11 @@ export function layoutCell(
         frame: normBox,
         draws,
     };
+}
+
+/** 句子预览和导出共用此入口；编辑区域继续使用 layoutCell。 */
+export function layoutSentenceCell(node: EditorNode, dict: Dictionary): CellLayout {
+    return layoutCell(node, dict, { sentence: true });
 }
 
 /** 供外部用：把包围盒转成 SVG 矩形参数。 */

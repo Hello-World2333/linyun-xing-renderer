@@ -45,8 +45,23 @@ export function shapeToSvg(
     );
 }
 
+/** 以原预览 148px 字形、每侧 4px 内边距 + 1px 边框为统一比例。 */
+export const SENTENCE_INSET_RATIO = 5 / 148;
+export const SENTENCE_LINE_SPACING = 1.5;
+
+/** cell 表示字形 SVG 边长；实际步进包含外围留白。预览和导出共用。 */
+export function sentenceMetrics(cell: number, lineSpacing = SENTENCE_LINE_SPACING) {
+    const inset = cell * SENTENCE_INSET_RATIO;
+    return {
+        inset,
+        columnStep: cell + inset * 2,
+        rowStep: cell * lineSpacing + inset * 2,
+        lineGap: cell * (lineSpacing - 1),
+    };
+}
+
 export interface SentenceOptions {
-    /** 每格边长（px）。 */
+    /** 每个字形 SVG 的边长（px），不含格子外围留白。 */
     cell?: number;
     /** 外边距（px）。 */
     padding?: number;
@@ -60,28 +75,28 @@ export interface SentenceOptions {
 /**
  * 把整句（每格一个已归一化的字形）拼成一张 SVG。
  * 字形坐标在 [-1.1,1.1] 的格子单元里，所以每格用 translate + scale(cell/2.2) 摆放。
- * 行距按游戏本体：纵向步进是横向的 1.5 倍，所以行与行之间留 0.5 个格子的空白。
+ * 外围留白、字形大小和行距共用 sentenceMetrics，保持与 RenderView 一致。
  */
 export function sentenceToSvg(rows: Shape[][], options: SentenceOptions = {}): string {
     const cell = options.cell ?? 256;
     const padding = options.padding ?? 24;
-    const lineSpacing = options.lineSpacing ?? 1.5;
+    const lineSpacing = options.lineSpacing ?? SENTENCE_LINE_SPACING;
     const stroke = options.stroke ?? '#FFE6B3';
     const background = options.background ?? '#000000';
     const strokeWidth = options.strokeWidth ?? 0.086;
 
     const columns = Math.max(1, ...rows.map((row) => row.length));
-    const width = padding * 2 + columns * cell;
-    const rowStep = cell * lineSpacing;
-    const height = padding * 2 + (rows.length - 1) * rowStep + cell;
+    const { inset, columnStep, rowStep } = sentenceMetrics(cell, lineSpacing);
+    const width = padding * 2 + columns * columnStep;
+    const height = padding * 2 + (Math.max(1, rows.length) - 1) * rowStep + columnStep;
     const scale = cell / 2.2;
 
     const parts: string[] = [];
     rows.forEach((row, rowIndex) => {
         row.forEach((shape, columnIndex) => {
             if (shape.length === 0) return;
-            const x = padding + columnIndex * cell + cell / 2;
-            const y = padding + rowIndex * rowStep + cell / 2;
+            const x = padding + columnIndex * columnStep + inset + cell / 2;
+            const y = padding + rowIndex * rowStep + inset + cell / 2;
             parts.push(
                 `<g transform="translate(${round(x)} ${round(y)}) scale(${round(scale)})">` +
                     `<path d="${shapeToPath(shape)}" fill="none" stroke="${stroke}" ` +

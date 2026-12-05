@@ -8,12 +8,20 @@ export interface Signature {
     aspect: number;
     /** 墨迹量，用来过滤空字形。 */
     ink: number;
+    /** 宽、高分别归一化的辅助签名，只用于容忍有限的手写比例误差。 */
+    flexible?: Signature;
 }
 
 const DEFAULT_SIZE = 24;
 
 /** 把字形栅格化成 N×N 的签名（按包围盒归一化，保留宽高比信息）。 */
 export function makeSignature(shape: Shape, size = DEFAULT_SIZE): Signature {
+    const signature = rasterizeSignature(shape, size, false);
+    signature.flexible = rasterizeSignature(shape, size, true);
+    return signature;
+}
+
+function rasterizeSignature(shape: Shape, size: number, stretch: boolean): Signature {
     const box = bounds(shape);
     const width = box.maxX - box.minX;
     const height = box.maxY - box.minY;
@@ -24,11 +32,14 @@ export function makeSignature(shape: Shape, size = DEFAULT_SIZE): Signature {
     const cx = (box.minX + box.maxX) / 2;
     const cy = (box.minY + box.maxY) / 2;
     const scale = ((size - 1) * 0.88) / longest;
+    // 零宽/零高笔画不拉伸；使用最长边作为退化轴的尺度。
+    const scaleX = stretch && width > 1e-6 ? ((size - 1) * 0.88) / width : scale;
+    const scaleY = stretch && height > 1e-6 ? ((size - 1) * 0.88) / height : scale;
     const mid = (size - 1) / 2;
 
     const plot = (x: number, y: number): void => {
-        const u = Math.round((x - cx) * scale + mid);
-        const v = Math.round((y - cy) * scale + mid);
+        const u = Math.round((x - cx) * scaleX + mid);
+        const v = Math.round((y - cy) * scaleY + mid);
         if (u < 0 || v < 0 || u >= size || v >= size) return;
         grid[v * size + u] += 1;
         // 轻微扩散，容忍像素级抖动
@@ -45,7 +56,10 @@ export function makeSignature(shape: Shape, size = DEFAULT_SIZE): Signature {
             const [x0, y0] = stroke[i - 1];
             const [x1, y1] = stroke[i];
             const length = Math.hypot(x1 - x0, y1 - y0);
-            const steps = Math.max(2, Math.ceil((length / longest) * size * 2));
+            const sampledLength = stretch
+                ? Math.hypot((x1 - x0) * scaleX, (y1 - y0) * scaleY) / 0.88
+                : length / longest * size;
+            const steps = Math.max(2, Math.ceil(sampledLength * 2));
             for (let step = 0; step <= steps; step += 1) {
                 const t = step / steps;
                 plot(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
@@ -109,6 +123,20 @@ export function similarityShifted(a: Signature, b: Signature, radius = 1): numbe
     }
 
     return Math.max(0, Math.min(1, best));
+}
+
+/**
+ * 精确等比匹配优先；比例在两倍以内时允许辅助匹配，并按比例误差降权。
+ * 宽高比分别归一化不会影响原始签名，细长横/竖线也不会被误当作同一形状。
+ */
+export function similarityHandwriting(a: Signature, b: Signature, radius = 2): number {
+    const exact = similarityShifted(a, b, radius);
+    if (!a.flexible || !b.flexible || a.aspect <= 0 || b.aspect <= 0) return exact;
+    const aspectError = Math.abs(Math.log(a.aspect / b.aspect));
+    if (aspectError > Math.log(2)) return exact;
+    const flexible = similarityShifted(a.flexible, b.flexible, radius);
+    const penalty = 0.06 + 0.12 * aspectError / Math.log(2);
+    return Math.max(exact, flexible - penalty);
 }
 
 /** 余弦相似度，0~1。 */
