@@ -1406,7 +1406,7 @@ export default function App() {
 
                                     <div className="fn-menu-wrap">
                                         <Text type="secondary" style={{ fontSize: 12 }}>
-                                            函数（点按应用到选中位置，也可拖入）
+                                            结构函数
                                         </Text>
                                         <FunctionMenu
                                             onApply={(key) => {
