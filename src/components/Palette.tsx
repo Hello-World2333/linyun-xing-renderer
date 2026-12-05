@@ -43,7 +43,7 @@ export function Palette({ recent, notes, onSelect, onUse }: Props) {
 
             <Input
                 allowClear
-                placeholder="搜中文 / 英文键名 / 释义"
+                placeholder="搜索文字..."
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 style={{ marginBottom: 8 }}
@@ -56,7 +56,7 @@ export function Palette({ recent, notes, onSelect, onUse }: Props) {
                 onChange={(value) => setTab(value as 'base' | 'all')}
                 options={[
                     { label: '基础字', value: 'base' },
-                    { label: '全部词', value: 'all' },
+                    { label: '全部', value: 'all' },
                 ]}
                 style={{ marginBottom: 8 }}
             />

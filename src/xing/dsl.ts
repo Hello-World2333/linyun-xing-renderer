@@ -86,7 +86,7 @@ class Parser {
         WORD_RE.lastIndex = this.pos;
         const match = WORD_RE.exec(this.text);
         if (match === null) {
-            throw new DslError(`这里不认识：${JSON.stringify(this.text[this.pos] ?? '')}`, this.pos);
+            throw new DslError(`未预期的符号：${JSON.stringify(this.text[this.pos] ?? '')}`, this.pos);
         }
 
         const name = match[0];
@@ -98,7 +98,7 @@ class Parser {
 
         const entry = this.dict.get(name);
         if (entry === undefined) {
-            throw new DslError(`字库里没有「${name}」`, start);
+            throw new DslError(`未找到文字：${name}`, start);
         }
         return { kind: 'word', word: name };
     }
@@ -108,7 +108,7 @@ class Parser {
         const isUnary = UNARY_FUNCS.has(name);
 
         if (!isBinary && !isUnary && name !== 'exp' && name !== 'line') {
-            throw new DslError(`没有叫「${name}」的结构函数`, start);
+            throw new DslError(`未知的结构函数：${name}`, start);
         }
 
         this.pos += 1; // 吃掉 '('
@@ -147,8 +147,8 @@ class Parser {
             const allowed = modifiersFor(name);
             if (!allowed.includes(keyword as Modifier)) {
                 throw new DslError(
-                    `${name} 不认识修饰符「${keyword}」${
-                        allowed.length > 0 ? `（可用：${allowed.join(' / ')}）` : ''
+                    `未知修饰符：${keyword}${
+                        allowed.length > 0 ? `（可选：${allowed.join(' / ')}）` : ''
                     }`,
                     start,
                 );
@@ -165,7 +165,7 @@ class Parser {
         const start = this.pos;
         while (this.pos < this.text.length && /[a-z]/.test(this.text[this.pos])) this.pos += 1;
         if (this.pos === start) {
-            throw new DslError('这里应该是一个修饰符关键字', start);
+            throw new DslError('需要修饰符', start);
         }
         return this.text.slice(start, this.pos);
     }
@@ -174,7 +174,7 @@ class Parser {
         NUMBER_RE.lastIndex = this.pos;
         const match = NUMBER_RE.exec(this.text);
         if (match === null) {
-            throw new DslError(`这里应该是一个数字，例如 +3`, this.pos);
+            throw new DslError(`需要数字`, this.pos);
         }
         this.pos += match[0].length;
         return Number(match[0]);
@@ -182,7 +182,7 @@ class Parser {
 
     private expect(character: string): void {
         if (this.text[this.pos] !== character) {
-            throw new DslError(`缺少「${character}」`, this.pos);
+            throw new DslError(`缺少"${character}"`, this.pos);
         }
         this.pos += 1;
     }

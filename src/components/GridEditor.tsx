@@ -38,7 +38,7 @@ const FN_SPECS: FnSpec[] = [
         key: `un:${op}` as FnKey,
         label: UN_LABELS[op],
     })),
-    { key: 'exp', label: '指数（上加横线）' },
+    { key: 'exp', label: '指数' },
 ];
 
 /** 用两个小方块示意结构关系。 */
@@ -148,7 +148,6 @@ export function FunctionMenu({ onApply }: { onApply?: (key: string) => void }) {
                     className="fn-chip"
                     draggable
                     data-fn={spec.key}
-                    title={`拖到纸上：${spec.label}`}
                     onDragStart={(event) => {
                         event.dataTransfer.setData(FN_MIME, spec.key);
                         event.dataTransfer.effectAllowed = 'copy';
@@ -908,7 +907,6 @@ export function GridEditor({
                 <div key={rowIndex}>
                     <div
                         className={`insert-row-zone ${hoverZone === `row:${rowIndex}` ? 'insert-active' : ''}`}
-                        title="点一下插入空行 / 拖东西来新建一行"
                         onDragOver={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
@@ -934,7 +932,6 @@ export function GridEditor({
                             <div className="grid-cell-wrap" key={key}>
                             <div
                                 className={`insert-zone ${hoverZone === zone ? 'insert-active' : ''}`}
-                                title="拖到这里插入"
                                 onDragOver={(event) => {
                                     event.preventDefault();
                                     event.stopPropagation();
@@ -999,7 +996,6 @@ export function GridEditor({
                                     type="button"
                                     className="cell-close"
                                     aria-label="删除这一格"
-                                    title="删除这一格"
                                     onClick={(event) => {
                                         event.stopPropagation();
                                         onDeleteCell(rowIndex, colIndex);
@@ -1014,7 +1010,6 @@ export function GridEditor({
 
                     <div
                         className={`insert-zone insert-tail ${hoverZone === `${rowIndex}:end` ? 'insert-active' : ''}`}
-                        title="拖到这里插到行尾"
                         onDragOver={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
@@ -1039,7 +1034,6 @@ export function GridEditor({
                         type="button"
                         className="grid-add"
                         aria-label="新增一格"
-                        title="拖字/函数到这里新增一格"
                         onDragOver={(event) => event.preventDefault()}
                         onDrop={(event) =>
                             acceptDrop(event, (payload) => onAddCell(rowIndex, payload))
@@ -1054,7 +1048,6 @@ export function GridEditor({
 
             <div
                 className={`insert-row-zone insert-row-tail ${hoverZone === `row:${rows.length}` ? 'insert-active' : ''}`}
-                title="点一下在末尾加一个空行"
                 onDragOver={(event) => {
                     event.preventDefault();
                     setHoverZone(`row:${rows.length}`);
@@ -1081,16 +1074,6 @@ export function GridEditor({
                 ＋ 新增一行
             </button>
 
-            </div>
-
-            <div className="grid-hint grid-hint-desktop">
-                <Tag color="default">在字/函数上拖 = 移动它本身；从格子边缘空白处拖 = 移动整格</Tag>
-                <Tag color="default">拖到右侧 ＋ 加一格，拖到底部 ＋ 加一行</Tag>
-                <Tag color="default">格子之间的竖线是插入位，拖到那里会插进去</Tag>
-            </div>
-            <div className="grid-hint grid-hint-mobile">
-                <Tag color="default">点选格子或参数，再点字词或函数填入</Tag>
-                <Tag color="default">手指滑动查看画布，点 ＋ 新增格子或行</Tag>
             </div>
         </div>
     );

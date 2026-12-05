@@ -72,7 +72,7 @@ function EntryCard({
                     onUse(entry.word);
                 }}
             >
-                用
+                使用
             </Button>
         </div>
     );
@@ -153,7 +153,7 @@ export function DictionaryPanel({
                         ) : null}
                         <Space size={6}>
                             <Button size="small" type="primary" onClick={() => onUse(exact.word)}>
-                                用这个字
+                                使用
                             </Button>
                             <Button size="small" onClick={() => onOpen(exact.word)}>
                                 查看词条
@@ -165,12 +165,7 @@ export function DictionaryPanel({
                         <Alert
                             type="warning"
                             showIcon
-                            title="字典里没有完全一样的字形"
-                            description={
-                                match.structural.length > 0
-                                    ? `结构相同：${match.structural[0].zh}`
-                                    : '下面是字形最接近的几个'
-                            }
+                            title="未找到完全一致的字形"
                             style={{ marginBottom: 8 }}
                         />
                         <div className="entry-grid">
@@ -228,8 +223,8 @@ export function DictionaryPanel({
                     }}
                     placeholder={
                         noteKey === null
-                            ? '先选中一格写好的字，就能给它加备注'
-                            : '记下自己的叫法、用法……备注只存在本机，并会参与搜索'
+                            ? '请选择一个文字以添加备注'
+                            : '在此添加备注，备注会参与搜索'
                     }
                     autoSize={{ minRows: 1, maxRows: 3 }}
                     disabled={noteKey === null}
@@ -239,7 +234,7 @@ export function DictionaryPanel({
 
             <Input
                 allowClear
-                placeholder="搜索：中文 / 英文键名 / 释义 / 备注"
+                placeholder="在字典中搜索……"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 style={{ marginTop: 10 }}

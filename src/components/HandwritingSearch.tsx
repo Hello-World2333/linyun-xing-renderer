@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Empty, Modal, Progress, Space, Typography } from 'antd';
-import { DeleteOutlined, SearchOutlined } from '@ant-design/icons';
+import { DeleteOutlined, SearchOutlined, UndoOutlined } from '@ant-design/icons';
 import { WORDS } from '../data';
 import { makeSignature, similarityHandwriting, type Signature } from '../xing/signature';
 import type { Vec2 } from '../xing/geometry';
@@ -155,9 +155,6 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
             title="手写搜索"
             styles={{ body: { maxHeight: '75dvh', overflowY: 'auto' } }}
         >
-            <Text type="secondary" style={{ fontSize: 12 }}>
-                用手指、鼠标或触控笔在这里写一个兴语字：每一笔都会吸附成横/竖/45° 直线，拐角请分成多笔画。
-            </Text>
 
             <svg
                 ref={svgRef}
@@ -247,8 +244,9 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                         if (next.length === 0) setHits(null);
                         else finish(next);
                     }}
+                    icon={<UndoOutlined />}
                 >
-                    撤销一笔
+                    撤销
                 </Button>
                 <Button icon={<DeleteOutlined />} onClick={reset}>
                     清除

@@ -1269,7 +1269,10 @@ export default function App() {
                     borderRadius: 8,
                     fontFamily:
                         '-apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif',
-                },
+                }
+            }}
+            button={{
+                autoInsertSpace: false
             }}
         >
             <AntApp>
@@ -1278,7 +1281,7 @@ export default function App() {
                         <div>
                             <div className="app-title">林芸的兴语渲染器</div>
                             <div className="app-subtitle">
-                                编辑 / 渲染双视图 · 拖拽拼字 · 逐格查字典（{WORDS.length} 词）
+                                图形化拼字的兴语编辑器
                                 {saved ? ' · 已自动保存' : ''}
                             </div>
                         </div>
@@ -1305,21 +1308,26 @@ export default function App() {
                                     DSL 说明
                                 </Button>
                             </Tooltip>
-                            <Button
-                                icon={<ReloadOutlined />}
-                                onClick={() => {
+                            <Popconfirm
+                                title="重置所有？"
+                                okText="确认"
+                                cancelText="取消"
+                                onConfirm={() => {
                                     window.localStorage.removeItem(STORAGE_KEY);
                                     pushHistory({ rows, clip });
                                     const fresh = initialRows();
                                     setRows(fresh);
                                     setDsl(rowsToDsl(fresh));
                                     setSelection({ row: 0, col: 0, path: [] });
+                                    setClipWithHistory([])
                                     setDslError(null);
                                     setIncomplete(false);
                                 }}
                             >
-                                重置
-                            </Button>
+                                <Button icon={<ReloadOutlined />}>
+                                    重置
+                                </Button>
+                            </Popconfirm>
                             <Popconfirm
                                 title="清空书写板？"
                                 okText="清空"
@@ -1573,9 +1581,6 @@ export default function App() {
                                         </Text>
                                     </span>
                                     <Space wrap>
-                                        <Text type="secondary" style={{ fontSize: 12 }}>
-                                            点「使用」填入选中位置，也可拖拽复制
-                                        </Text>
                                         <Popconfirm
                                             title="清空剪切板？"
                                             okText="清空"
@@ -1672,7 +1677,7 @@ export default function App() {
                                     ))}
                                     {clip.length === 0 ? (
                                         <Text type="secondary" style={{ fontSize: 12 }}>
-                                            选中字或函数后，点「复制选中」即可存入剪切板
+                                            这里啥都木有
                                         </Text>
                                     ) : null}
                                 </div>
@@ -1684,7 +1689,7 @@ export default function App() {
                                         deleteByPayload(readPayload(event));
                                     }}
                                 >
-                                    <DeleteOutlined /> 拖到这里删除
+                                    <DeleteOutlined /> 拖到此处删除
                                 </div>
                             </div>
 
@@ -1698,9 +1703,7 @@ export default function App() {
                                     {dslError !== null ? (
                                         <Tag color="red">语法错误</Tag>
                                     ) : incomplete ? (
-                                        <Tooltip title="有格子还留着虚线空位，DSL 先保持上一次完整的样子">
-                                            <Tag color="orange">有未完成格子</Tag>
-                                        </Tooltip>
+                                        <Tag color="orange">未完成</Tag>
                                     ) : (
                                         <Tag color="green">语法正确</Tag>
                                     )}
@@ -1714,7 +1717,7 @@ export default function App() {
                                     spellCheck={false}
                                     style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
                                 />
-                                {dslError !== null && dslErrorInfo !== null ? (
+                                {dslError !== null && dslErrorInfo !== null && (
                                     <Alert
                                         style={{ marginTop: 8, cursor: 'pointer' }}
                                         type="error"
@@ -1729,11 +1732,6 @@ export default function App() {
                                             </pre>
                                         }
                                     />
-                                ) : (
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
-                                        每格一个表达式，<Text code>|</Text> 是空格子，
-                                        <Text code>line()</Text> 换行。
-                                    </Text>
                                 )}
                             </div>
                         </section>
@@ -1793,8 +1791,8 @@ export default function App() {
                         onOpen={setDrawerWord}
                     />
                     <Modal title="防剧透粘贴" open={shareOpen} onCancel={() => setShareOpen(false)}
-                        okText="解码并替换书写板" cancelText="取消" onOk={pasteSpoilerDsl}>
-                        <p>粘贴全大写十六进制分享码（无前缀）。确认后替换书写板，可撤销恢复。</p>
+                        okText="粘贴" cancelText="取消" onOk={pasteSpoilerDsl}>
+                        <p>请在下方输入十六进制文本</p>
                         <Input.TextArea aria-label="防剧透分享码" value={shareText}
                             onChange={(event) => { setShareText(event.target.value); setShareError(null); }}
                             autoSize={{ minRows: 4, maxRows: 10 }} spellCheck={false} />
