@@ -236,22 +236,22 @@ export function evalNode(node: Node, dict: Dictionary): Shape {
     }
 }
 
-/** 结构键，用于结构化匹配。 */
-export function nodeKey(node: Node): string {
+/** 结构键；传入字典时递归展开词条，使词名与其构件表达式一致。 */
+export function nodeKey(node: Node, dict?: Dictionary): string {
     switch (node.kind) {
         case 'word':
-            return canonicalWordName(node.word);
+            return dict ? dict.key(node.word) : canonicalWordName(node.word);
         case 'blank':
             return '|';
         case 'line':
             return 'line';
         case 'un':
-            return `${node.op}(${nodeKey(node.a)})`;
+            return `${node.op}(${nodeKey(node.a, dict)})`;
         case 'exp':
-            return `exp(${nodeKey(node.a)} ${node.power})`;
+            return `exp(${nodeKey(node.a, dict)} ${node.power})`;
         case 'bin': {
             const flags = node.rawMod ?? (node.mod === undefined ? '' : MODIFIER_FLAGS[node.mod]);
-            return `${node.op}(${nodeKey(node.a)} ${nodeKey(node.b)}${flags === '' ? '' : ` ${flags}`})`;
+            return `${node.op}(${nodeKey(node.a, dict)} ${nodeKey(node.b, dict)}${flags === '' ? '' : ` ${flags}`})`;
         }
     }
 }

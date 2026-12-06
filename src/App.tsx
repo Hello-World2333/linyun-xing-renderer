@@ -45,7 +45,8 @@ import {
     type EditorNode,
 } from './xing/editor';
 import { normalize, MODIFIER_FLAGS, type BinOp, type Modifier, type Shape } from './xing/geometry';
-import { makeSignature, similarity, type Signature } from './xing/signature';
+import { makeSignature, type Signature } from './xing/signature';
+import { matchDictionary } from './xing/matching';
 import { sentenceToSvg, shapeToSvg } from './xing/render';
 import { layoutSentenceCell } from './xing/layout';
 import { Palette } from './components/Palette';
@@ -363,36 +364,10 @@ export default function App() {
             return null;
         }
 
-        const scored: { entry: (typeof WORDS)[number]; score: number }[] = [];
-        for (const [word, sig] of index) {
-            const score = similarity(signature, sig);
-            if (score > 0.45) {
-                const entry = dictionary.get(word);
-                if (entry) scored.push({ entry, score });
-            }
-        }
-        scored.sort((a, b) => b.score - a.score);
-
-        const exact = scored.filter((item) => item.score >= 0.995).map((item) => item.entry);
-        const exactWords = new Set(exact.map((entry) => entry.word));
-
-        const key = nodeKey(selectedNode);
-        const structural = WORDS.filter(
-            (entry) =>
-                !exactWords.has(entry.word) &&
-                (dictionary.key(entry.word) === key ||
-                    (selectedNode.kind === 'word' && selectedNode.word === entry.word)),
-        );
-
-        const structuralWords = new Set(structural.map((entry) => entry.word));
-        const similar = scored
-            .filter(
-                (item) => !exactWords.has(item.entry.word) && !structuralWords.has(item.entry.word),
-            )
-            .slice(0, 8);
-
-        const noted = notedGlyphs.filter(item => similarity(signature, makeSignature(item.shape)) >= 0.995);
-        return { exact, structural, similar, noted };
+        const matches = matchDictionary(selectedNode, signature, dictionary, index);
+        const key = nodeKey(selectedNode, dictionary);
+        const noted = notedGlyphs.filter(item => nodeKey(item.node, dictionary) === key);
+        return { ...matches, noted };
     }, [index, selectedShape, selectedNode, notedGlyphs]);
 
     /* ---------- 本地备注 ---------- */
