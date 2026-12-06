@@ -1,33 +1,41 @@
 import { useMemo, useState } from 'react';
 import { Button, Empty, Input, Segmented, Tag, Typography } from 'antd';
-import { BASE_WORDS, WORDS, dictionary, userDictionary } from '../data';
-import { useDictionaryRevision } from './UserDictionaryEditor';
+import { BASE_WORDS, WORDS, dictionary } from '../data';
 import { searchWords } from '../xing/search';
 import type { WordEntry } from '../xing/dictionary';
 import { WordGlyph } from './Glyph';
+import { getNotedGlyphs, searchNotedGlyphs } from '../xing/notedGlyphs';
+import { NotedGlyphCard } from './NotedGlyphCard';
 
 interface Props {
     recent: string[];
     notes: Record<string, string>;
     onSelect: (word: string) => void;
     onUse: (word: string) => void;
+    onUseGlyph: (dsl: string) => void;
 }
 
 const { Text } = Typography;
 
-export function Palette({ recent, notes, onSelect, onUse }: Props) {
-    const revision = useDictionaryRevision();
+export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
     const [query, setQuery] = useState('');
     const [tab, setTab] = useState<'base' | 'all'>('base');
 
     const list = useMemo(() => {
-        // 输入搜索时检索全部词条，确保默认“基础字”页也能找到自造字。
-        const source = query.trim() ? WORDS : tab === 'base' ? BASE_WORDS : WORDS;
+        // 搜索遵循当前分类；基础字页仅检索基础部件。
+        const source = tab === 'base' ? BASE_WORDS : WORDS;
         const searchableNotes = Object.fromEntries(WORDS.map((entry) => [entry.word, `${entry.note} ${notes[entry.word] ?? ''}`]));
         return searchWords(query, source, searchableNotes)
             .slice(0, 200)
             .map((hit) => hit.entry);
-    }, [tab, query, notes, revision]);
+    }, [tab, query, notes]);
+
+    const notedGlyphs = useMemo(() => getNotedGlyphs(notes), [notes]);
+    const notedResults = useMemo(
+        // 备注字形属于“全部”，不混入基础部件搜索。
+        () => tab === 'all' ? searchNotedGlyphs(query, notedGlyphs).slice(0, 200) : [],
+        [query, tab, notedGlyphs],
+    );
 
     const recentEntries = useMemo(
         () =>
@@ -35,7 +43,7 @@ export function Palette({ recent, notes, onSelect, onUse }: Props) {
                 .map((word) => dictionary.get(word))
                 .filter((entry): entry is WordEntry => entry !== undefined)
                 .slice(0, 12),
-        [recent, revision],
+        [recent],
     );
 
     return (
@@ -80,7 +88,7 @@ export function Palette({ recent, notes, onSelect, onUse }: Props) {
                                     title={`${entry.zh}（${entry.word}）`}
                                     aria-label={`查看${entry.zh}的详情`}
                                 >
-                                    <WordGlyph key={`${entry.word}:${revision}`} word={entry.word} size={22} />
+                                    <WordGlyph key={`${entry.word}`} word={entry.word} size={22} />
                                 </button>
                                 <Button
                                     className="recent-use"
@@ -96,7 +104,7 @@ export function Palette({ recent, notes, onSelect, onUse }: Props) {
             ) : null}
 
             <div className="palette-list">
-                {list.length === 0 ? (
+                {list.length === 0 && notedResults.length === 0 ? (
                     <Empty
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
                         description={tab === 'all' ? '换个关键字试试' : '没有匹配的基础字'}
@@ -117,9 +125,9 @@ export function Palette({ recent, notes, onSelect, onUse }: Props) {
                             onDoubleClick={() => onUse(entry.word)}
                             title={`${entry.zh}（${entry.word}）\n${entry.gloss}`}
                         >
-                            <WordGlyph key={`${entry.word}:${revision}`} word={entry.word} size={34} />
+                            <WordGlyph key={`${entry.word}`} word={entry.word} size={34} />
                             <div className="palette-row-text">
-                                <span className="palette-zh">{entry.zh}{userDictionary.isUser(entry.word) ? <Tag style={{ marginInlineStart: 4 }}>{userDictionary.isBuiltin(entry.word) ? '覆盖' : '自造'}</Tag> : null}</span>
+                                <span className="palette-zh">{entry.zh}</span>
                                 <span className="palette-en">{entry.word}</span>
                             </div>
                             <Button
@@ -137,9 +145,12 @@ export function Palette({ recent, notes, onSelect, onUse }: Props) {
                         </div>
                     ))
                 )}
-                {list.length === 200 ? (
+                {notedResults.map((glyph) => (
+                    <NotedGlyphCard key={glyph.key} glyph={glyph} variant="row" onUseGlyph={onUseGlyph} />
+                ))}
+                {list.length === 200 || notedResults.length === 200 ? (
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                        只显示前 200 条，继续输入以缩小范围
+                        每类最多显示 200 条，继续输入以缩小范围
                     </Text>
                 ) : null}
             </div>

@@ -31,8 +31,9 @@ export const MODIFIER_LABELS: Record<Modifier, string> = {
     first: '前半更大',
     second: '后半更大',
     spaced: '间距大',
-    tight: '间距小',
-    tighter: '间距最小',
+    // 游戏 n=0.05（最小），z=0.1（小）；保留既有 DSL 标志的渲染含义。
+    tight: '间距最小',
+    tighter: '间距小',
     more: '内层更大',
     less: '内层更小',
     tiny: '内层最小',

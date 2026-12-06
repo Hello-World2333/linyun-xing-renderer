@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Alert,
     App as AntApp,
@@ -27,7 +27,7 @@ import {
     ReloadOutlined,
     UndoOutlined,
 } from '@ant-design/icons';
-import { dictionary, WORDS, userDictionary } from './data';
+import { dictionary, WORDS } from './data';
 import {
     DslError,
     evalNode,
@@ -64,6 +64,9 @@ import { MODIFIER_LABELS } from './components/labels';
 
 import { encodeSpoilerDsl, decodeSpoilerDsl } from './xing/share';
 import { canonicalWordName } from './xing/wordNames';
+import { getNotedGlyphs } from './xing/notedGlyphs';
+import { RenderSettingsPanel } from './components/RenderSettings';
+import { loadRenderSettings, saveRenderSettings } from './xing/renderSettings';
 import { UnitConverter } from './components/UnitConverter';
 import { DslEditor, type DslEditorHandle } from './components/DslEditor';
 import { dslCellAt } from './xing/dslPositions';
@@ -159,7 +162,7 @@ interface Snapshot {
 }
 
 const isEmptyPayload = (payload: DropPayload): boolean =>
-    payload.word === undefined &&
+    payload.word === undefined && payload.dsl === undefined &&
     payload.fn === undefined &&
     payload.cell === undefined &&
     payload.node === undefined && payload.batch === undefined;
@@ -192,6 +195,15 @@ function rowsFromDsl(text: string): EditorNode[][] {
         else rows[rows.length - 1].push(node.kind === 'blank' ? { kind: 'empty' } : fromNode(node));
     }
     return rows;
+}
+
+function payloadExpression(payload: DropPayload): EditorNode | null {
+    if (!payload.dsl) return null;
+    try {
+        const nodes = parseDsl(payload.dsl, dictionary);
+        if (nodes.length !== 1 || nodes[0].kind === 'blank' || nodes[0].kind === 'line') return null;
+        return fromNode(nodes[0]);
+    } catch { return null; }
 }
 
 function cellDsl(cell: EditorNode): string {
@@ -235,7 +247,6 @@ function initialRows(): EditorNode[][] {
 }
 
 export default function App() {
-    const dictionaryRevision = useSyncExternalStore(userDictionary.subscribe, userDictionary.getRevision);
     const [selectedCells, setSelectedCells] = useState<CellAddress[]>([]);
     const [rows, setRows] = useState<EditorNode[][]>(() => loadStoredRows() ?? initialRows());
     const [selection, setSelection] = useState<Selection | null>({ row: 0, col: 0, path: [] });
@@ -263,6 +274,9 @@ export default function App() {
         () => !(loadStoredRows() ?? initialRows()).every((row) => row.every(isCompleteCell)),
     );
     const [themeName, setThemeName] = useState<ThemeName>('ink');
+    const [renderSettings, setRenderSettings] = useState(() => loadRenderSettings({ stroke: THEMES.ink.fg, background: THEMES.ink.bg }));
+    const [renderSaveError, setRenderSaveError] = useState(false);
+    useEffect(() => { setRenderSaveError(!saveRenderSettings(renderSettings)); }, [renderSettings]);
     const [recent, setRecent] = useState<string[]>([]);
     const [drawerWord, setDrawerWord] = useState<string | null>(null);
     const [helpOpen, setHelpOpen] = useState(false);
@@ -315,7 +329,7 @@ export default function App() {
         return () => {
             cancelled = true;
         };
-    }, [dictionaryRevision]);
+    }, []);
 
     /* ---------- 选中格子的字形与匹配 ---------- */
     const selectedCell =
@@ -335,7 +349,9 @@ export default function App() {
             }
         }
         return evalEditor(selectedCell, dictionary);
-    }, [selectedCell, selectedNode, dictionaryRevision]);
+    }, [selectedCell, selectedNode]);
+
+    const notedGlyphs = useMemo(() => getNotedGlyphs(notes), [notes]);
 
     const match = useMemo<MatchResult | null>(() => {
         if (index === null || selectedShape === null || selectedNode === null) return null;
@@ -375,14 +391,16 @@ export default function App() {
             )
             .slice(0, 8);
 
-        return { exact, structural, similar };
-    }, [index, selectedShape, selectedNode]);
+        const noted = notedGlyphs.filter(item => similarity(signature, makeSignature(item.shape)) >= 0.995);
+        return { exact, structural, similar, noted };
+    }, [index, selectedShape, selectedNode, notedGlyphs]);
 
     /* ---------- 本地备注 ---------- */
 
     /** 选中格对应的备注键：能对上字典词就用词名，否则用它的 DSL 写法。 */
     const selectedNoteKey = useMemo(() => {
         if (selectedNode === null) return null;
+        if (match?.noted?.[0]) return match.noted[0].key;
         const exact = match?.exact[0];
         if (exact !== undefined) return exact.word;
         if (selectedNode.kind === 'word') return selectedNode.word;
@@ -672,6 +690,12 @@ export default function App() {
     const applyPayloadAt = useCallback(
         (row: number, col: number, path: number[], payload: DropPayload): boolean => {
             if (payload.batch) { moveBatch(payload.batch, { row, index: col }); return true; }
+            if (payload.dsl) {
+                const node = payloadExpression(payload);
+                if (!node) return false;
+                updateCell(row, col, cell => updateAt(cell, path, () => node));
+                return true;
+            }
             if (payload.word !== undefined) {
                 if (dictionary.get(payload.word) === undefined) return false;
                 const word = payload.word;
@@ -789,7 +813,7 @@ export default function App() {
                 return;
             }
 
-            let cell: EditorNode = { kind: 'empty' };
+            let cell: EditorNode = payload ? (payloadExpression(payload) ?? { kind: 'empty' }) : { kind: 'empty' };
             if (payload?.word !== undefined && dictionary.get(payload.word) !== undefined) {
                 cell = { kind: 'word', word: payload.word };
             } else if (payload?.fn !== undefined) {
@@ -806,7 +830,7 @@ export default function App() {
     const handleInsertRow = useCallback(
         (index: number, payload?: DropPayload) => {
             if (payload?.batch) { moveBatch(payload.batch, { row: index }); return; }
-            let cell: EditorNode = { kind: 'empty' };
+            let cell: EditorNode = payload ? (payloadExpression(payload) ?? { kind: 'empty' }) : { kind: 'empty' };
             if (payload !== undefined && !isEmptyPayload(payload)) {
                 if (payload.node !== undefined) {
                     if (payload.node.from === 'clip') {
@@ -890,7 +914,7 @@ export default function App() {
                 return;
             }
 
-            let cell: EditorNode = { kind: 'empty' };
+            let cell: EditorNode = payload ? (payloadExpression(payload) ?? { kind: 'empty' }) : { kind: 'empty' };
             if (payload?.word !== undefined && dictionary.get(payload.word) !== undefined) {
                 cell = { kind: 'word', word: payload.word };
             } else if (payload?.fn !== undefined) {
@@ -929,7 +953,7 @@ export default function App() {
         (row: number, index: number, payload: DropPayload) => {
             if (payload.batch) { moveBatch(payload.batch, { row, index }); return; }
             if (isEmptyPayload(payload)) return;
-            let cell: EditorNode = { kind: 'empty' };
+            let cell: EditorNode = payload ? (payloadExpression(payload) ?? { kind: 'empty' }) : { kind: 'empty' };
             if (payload.node !== undefined && payload.node.from === 'clip') {
                 const root = clip[payload.node.col];
                 if (root === undefined) return;
@@ -985,6 +1009,7 @@ export default function App() {
     /** 把拖过来的东西变成「剪切板里的一条」。从剪切板拖出来的是复制，从书写板拖过来的是移动。 */
     const clipFromPayload = useCallback(
         (payload: DropPayload): EditorNode | null => {
+            if (payload.dsl) return payloadExpression(payload);
             if (payload.word !== undefined) {
                 return dictionary.get(payload.word) === undefined
                     ? null
@@ -1157,6 +1182,17 @@ export default function App() {
         [selection, updateCell, rows.length, remember],
     );
 
+    const useGlyph = useCallback((text: string) => {
+        try {
+            const nodes = parseDsl(text, dictionary);
+            if (nodes.length !== 1 || nodes[0].kind === 'blank' || nodes[0].kind === 'line') return;
+            const cell = fromNode(nodes[0]);
+            if (selection !== null) updateCell(selection.row, selection.col, current => updateAt(current, selection.path, () => cell));
+            else if (rows[0]?.[0]) updateCell(0, 0, () => cell);
+            setMobilePanel('editor');
+        } catch { /* Invalid imported notes are not usable. */ }
+    }, [selection, rows, updateCell]);
+
     const expandWord = useCallback(
         (word: string) => {
             const cell = fromNode(nodeFromWord(word, dictionary));
@@ -1228,17 +1264,13 @@ export default function App() {
 
     const exportSentence = useCallback(
         (format: 'svg' | 'png') => {
-            const palette = THEMES[themeName];
             const shapes = rows.map((row) =>
                 row.map((cell) => layoutSentenceCell(cell, dictionary).shape),
             );
             const svg = sentenceToSvg(shapes, {
                 cell: 256,
                 padding: 40,
-                // 和游戏一致：行距 1.5 倍
-                lineSpacing: 1.5,
-                stroke: palette.fg,
-                background: palette.bg,
+                ...renderSettings,
             });
 
             if (format === 'svg') {
@@ -1264,7 +1296,7 @@ export default function App() {
             image.onerror = () => URL.revokeObjectURL(url);
             image.src = url;
         },
-        [rows, themeName],
+        [rows, renderSettings],
     );
 
     const copyDsl = useCallback(async (spoiler = false) => {
@@ -1298,10 +1330,10 @@ export default function App() {
 
     const exportSvg = useCallback(() => {
         if (selectedShape === null) return;
-        const palette = THEMES[themeName];
         const svg = shapeToSvg(normalize(selectedShape), {
-            stroke: palette.fg,
-            background: palette.bg,
+            stroke: renderSettings.stroke,
+            background: renderSettings.background,
+            strokeWidth: renderSettings.strokeWidth,
         });
         const blob = new Blob([svg], { type: 'image/svg+xml' });
         const url = URL.createObjectURL(blob);
@@ -1310,9 +1342,9 @@ export default function App() {
         link.download = 'xing.svg';
         link.click();
         URL.revokeObjectURL(url);
-    }, [selectedShape, themeName]);
+    }, [selectedShape, renderSettings]);
 
-    const palette = THEMES[themeName];
+    const palette = { fg: renderSettings.stroke, bg: renderSettings.background };
     const rowsCount = rows.length;
     const cellsCount = rows.reduce((sum, row) => sum + row.length, 0);
 
@@ -1411,6 +1443,7 @@ export default function App() {
                     <main className="app-grid" data-mobile-panel={mobilePanel}>
                         <section className="col col-left">
                             <Palette
+                                onUseGlyph={useGlyph}
                                 recent={recent}
                                 notes={notes}
                                 onSelect={setDrawerWord}
@@ -1595,7 +1628,11 @@ export default function App() {
                                             <Segmented
                                                 size="small"
                                                 value={themeName}
-                                                onChange={(value) => setThemeName(value as ThemeName)}
+                                                onChange={(value) => {
+                                                    const name = value as ThemeName;
+                                                    setThemeName(name);
+                                                    setRenderSettings(current => ({ ...current, stroke: THEMES[name].fg, background: THEMES[name].bg }));
+                                                }}
                                                 options={[
                                                     { label: '墨纸', value: 'ink' },
                                                     { label: '白纸', value: 'paper' },
@@ -1617,8 +1654,12 @@ export default function App() {
                                             </Button>
                                         </Space>
                                     </div>
+                                    <RenderSettingsPanel value={renderSettings} onChange={setRenderSettings}
+                                        defaults={{ stroke: THEMES[themeName].fg, background: THEMES[themeName].bg }} />
+                                    {renderSaveError && <Alert type="warning" title="浏览器无法保存渲染参数，当前设置仅在本次页面中有效。" />}
                                     <div className="render-paper" style={{ background: palette.bg }}>
                                         <RenderView
+                                            renderSettings={renderSettings}
                                             rows={rows}
                                             fg={palette.fg}
                                             bg="transparent"
@@ -1798,6 +1839,7 @@ export default function App() {
 
                         <section className="col col-right">
                             <DictionaryPanel
+                                onUseGlyph={useGlyph}
                                 match={match}
                                 selectedNode={selectedNode}
                                 selectedShape={selectedShape}
@@ -1863,6 +1905,8 @@ export default function App() {
                     <UnitConverter open={unitsOpen} onClose={() => setUnitsOpen(false)} />
                     <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
                     <HandwritingSearch
+                        notedGlyphs={notedGlyphs}
+                        onUseGlyph={useGlyph}
                         open={hwOpen}
                         onClose={() => setHwOpen(false)}
                         index={index}

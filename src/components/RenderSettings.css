@@ -1,0 +1,17 @@
+.render-settings { margin-bottom: 12px; }
+.render-settings-title { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.render-settings-local, .render-settings-note, .render-setting-hint { color: var(--muted, #999); font-size: 12px; }
+.render-settings-note { margin: 0 0 14px; }
+.render-settings-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; }
+.render-setting > label { display: block; font-size: 13px; }
+.render-setting-controls { display: flex; gap: 14px; align-items: center; }
+.render-setting-controls .ant-slider { flex: 1; min-width: 60px; }
+.render-setting-controls .ant-input-number { width: 108px; flex-shrink: 0; }
+.render-setting-hint { display: block; line-height: 1.5; }
+.render-settings-colors { display: flex; gap: 16px 24px; align-items: center; flex-wrap: wrap; margin-top: 18px; }
+.render-setting-color, .render-setting-transparent { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.render-settings-footer { display: flex; justify-content: flex-end; margin-top: 16px; }
+@media (max-width: 640px) {
+    .render-settings-numbers { grid-template-columns: minmax(0, 1fr); }
+    .render-settings-colors { align-items: flex-start; flex-direction: column; }
+}

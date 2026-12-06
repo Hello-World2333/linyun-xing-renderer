@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     Alert,
     Button,
@@ -14,18 +14,20 @@ import {
     Typography,
 } from 'antd';
 import { EditOutlined } from '@ant-design/icons';
-import { dictionary, WORDS, userDictionary } from '../data';
+import { dictionary, WORDS } from '../data';
 import type { Node } from '../xing/dsl';
 import type { Shape } from '../xing/geometry';
-import { UserDictionaryEditor, UserDictionaryTools, useDictionaryRevision } from './UserDictionaryEditor';
 import { searchWords } from '../xing/search';
 import type { WordEntry } from '../xing/dictionary';
 import { WordGlyph } from './Glyph';
+import { getNotedGlyphs, searchNotedGlyphs, type NotedGlyph } from '../xing/notedGlyphs';
+import { NotedGlyphCard } from './NotedGlyphCard';
 
 const { Text, Paragraph, Title } = Typography;
 
 export interface MatchResult {
     exact: WordEntry[];
+    noted?: NotedGlyph[];
     structural: WordEntry[];
     similar: { entry: WordEntry; score: number }[];
 }
@@ -44,11 +46,10 @@ function EntryCard({
     onOpen: (word: string) => void;
     onUse: (word: string) => void;
 }) {
-    const revision = useDictionaryRevision();
     return (
         <div className="entry-card" onClick={() => onOpen(entry.word)}>
             <div className="entry-card-glyph">
-                <WordGlyph key={`${entry.word}:${revision}`} word={entry.word} size={58} background="#0d0d10" />
+                <WordGlyph key={`${entry.word}`} word={entry.word} size={58} background="#0d0d10" />
             </div>
             <div className="entry-card-zh">{entry.zh}</div>
             <div className="entry-card-en">{entry.word}</div>
@@ -97,11 +98,10 @@ interface PanelProps {
     onImportNotes: (file: File) => void;
     onOpen: (word: string) => void;
     onUse: (word: string) => void;
+    onUseGlyph: (dsl: string) => void;
 }
 
 export function DictionaryPanel({
-    selectedNode,
-    selectedShape,
     match,
     ready,
     selected,
@@ -112,8 +112,8 @@ export function DictionaryPanel({
     onImportNotes,
     onOpen,
     onUse,
+    onUseGlyph,
 }: PanelProps) {
-    const revision = useDictionaryRevision();
     const [query, setQuery] = useState('');
     const [noteDraft, setNoteDraft] = useState('');
     const importRef = useRef<HTMLInputElement>(null);
@@ -129,7 +129,14 @@ export function DictionaryPanel({
                   .slice(0, 40)
                   .map((hit) => hit.entry);
 
+    const notedGlyphs = useMemo(() => getNotedGlyphs(notes), [notes]);
+    const notedResults = useMemo(
+        () => query.trim() ? searchNotedGlyphs(query, notedGlyphs).slice(0, 40) : [],
+        [query, notedGlyphs],
+    );
     const exact = match?.exact[0];
+    const notedMatches = match?.noted ?? [];
+    const resultCount = results.length + notedResults.length;
 
     return (
         <div className="dict-panel">
@@ -144,7 +151,6 @@ export function DictionaryPanel({
                 <Tag color="default">{WORDS.length} 词</Tag>
             </div>
 
-            <UserDictionaryTools node={selectedNode} shape={selectedShape} />
 
             <div className="match-box">
                 {!ready ? (
@@ -155,23 +161,30 @@ export function DictionaryPanel({
                     <Text type="secondary" style={{ fontSize: 12 }}>
                         选中一个已经写好的格子之后，这里显示字典里对应的词条和相似字。
                     </Text>
-                ) : exact !== undefined ? (
-                    <div className="exact-card">
-                        <WordGlyph key={`${exact.word}:${revision}`} word={exact.word} size={116} background="#0d0d10" />
-                        <div className="exact-title">{exact.zh}</div>
-                        <div className="exact-gloss">{exact.gloss}</div>
-                        {notes[exact.word] !== undefined && notes[exact.word] !== '' ? (
-                            <div className="exact-note">✎ {notes[exact.word]}</div>
+                ) : exact !== undefined || notedMatches.length > 0 ? (
+                    <>
+                        {exact !== undefined ? (
+                            <div className="exact-card">
+                                <WordGlyph key={`${exact.word}`} word={exact.word} size={116} background="#0d0d10" />
+                                <div className="exact-title">{exact.zh}</div>
+                                <div className="exact-gloss">{exact.gloss}</div>
+                                {notes[exact.word] !== undefined && notes[exact.word] !== '' ? (
+                                    <div className="exact-note">✎ {notes[exact.word]}</div>
+                                ) : null}
+                                <Space size={6}>
+                                    <Button size="small" type="primary" onClick={() => onUse(exact.word)}>
+                                        使用
+                                    </Button>
+                                    <Button size="small" onClick={() => onOpen(exact.word)}>
+                                        查看词条
+                                    </Button>
+                                </Space>
+                            </div>
                         ) : null}
-                        <Space size={6}>
-                            <Button size="small" type="primary" onClick={() => onUse(exact.word)}>
-                                使用
-                            </Button>
-                            <Button size="small" onClick={() => onOpen(exact.word)}>
-                                查看词条
-                            </Button>
-                        </Space>
-                    </div>
+                        {notedMatches.map((glyph) => (
+                            <NotedGlyphCard key={glyph.key} glyph={glyph} variant="exact" onUseGlyph={onUseGlyph} />
+                        ))}
+                    </>
                 ) : (
                     <>
                         <Alert
@@ -255,14 +268,14 @@ export function DictionaryPanel({
             <div className="dict-results">
                 {query.trim() === '' ? (
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                        输入关键字搜索 {WORDS.length} 个词条
+                        输入关键字搜索 {WORDS.length} 个词条和 {notedGlyphs.length} 个备注字形
                     </Text>
-                ) : results.length === 0 ? (
+                ) : resultCount === 0 ? (
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有找到" />
                 ) : (
                     <>
                         <Text type="secondary" style={{ fontSize: 12 }}>
-                            找到 {results.length >= 40 ? '40+' : results.length} 条
+                            找到 {resultCount} 条{results.length === 40 || notedResults.length === 40 ? '（继续输入可缩小范围）' : ''}
                         </Text>
                         <div className="entry-grid">
                             {results.map((entry) => (
@@ -273,6 +286,9 @@ export function DictionaryPanel({
                                     onOpen={onOpen}
                                     onUse={onUse}
                                 />
+                            ))}
+                            {notedResults.map((glyph) => (
+                                <NotedGlyphCard key={glyph.key} glyph={glyph} onUseGlyph={onUseGlyph} />
                             ))}
                         </div>
                     </>
@@ -291,10 +307,6 @@ interface DrawerProps {
 }
 
 export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerProps) {
-    const revision = useDictionaryRevision();
-    const [editing, setEditing] = useState(false);
-    const [editError, setEditError] = useState<string | null>(null);
-    useEffect(() => { setEditing(false); setEditError(null); }, [word]);
     const entry = word === null ? undefined : dictionary.get(word);
 
     return (
@@ -310,11 +322,9 @@ export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerPro
         >
             {entry === undefined ? null : (
                 <Space direction="vertical" size={16} style={{ width: '100%' }}>
-                    {editError ? <Alert type="error" title={editError} /> : null}
-                    {editing ? <UserDictionaryEditor key={entry.word} word={entry.word} onClose={() => setEditing(false)} /> : null}
                     <div className="drawer-glyph">
                         <WordGlyph
-                            key={`${entry.word}:${revision}`}
+                            key={`${entry.word}`}
                             word={entry.word}
                             size={220}
                             background="#0d0d10"
@@ -372,11 +382,6 @@ export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerPro
                             写到选中格
                         </Button>
                         <Button onClick={() => onExpand(entry.word)}>展开成构件</Button>
-                        <Button onClick={() => setEditing(true)}>编辑{userDictionary.isBuiltin(entry.word) ? '本地覆盖' : '词条'}</Button>
-                        {userDictionary.isUser(entry.word) ? <Button danger onClick={() => {
-                            try { userDictionary.remove(entry.word); setEditError(null); if (!userDictionary.isBuiltin(entry.word)) onClose(); }
-                            catch (error) { setEditError(error instanceof Error ? error.message : String(error)); }
-                        }}>{userDictionary.isBuiltin(entry.word) ? '取消覆盖，恢复内置' : '删除自造字'}</Button> : null}
                     </Space>
                 </Space>
             )}

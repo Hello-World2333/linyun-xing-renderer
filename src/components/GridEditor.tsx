@@ -4,7 +4,8 @@ import { CopyOutlined } from '@ant-design/icons';
 import { dictionary } from '../data';
 import { layoutCell, layoutSentenceCell } from '../xing/layout';
 import { bounds } from '../xing/geometry';
-import { sentenceMetrics, SENTENCE_STROKE_WIDTH, shapeToPath } from '../xing/render';
+import { sentenceMetrics, shapeToPath } from '../xing/render';
+import { normalizeRenderSettings, type RenderSettings } from '../xing/renderSettings';
 import { Glyph } from './Glyph';
 import type { EditorNode } from '../xing/editor';
 import type { BinOp, UnOp } from '../xing/geometry';
@@ -179,6 +180,7 @@ export interface NodeRef {
 
 export type DropPayload = {
     word?: string;
+    dsl?: string;
     fn?: string;
     cell?: { row: number; col: number; from?: 'board' | 'clip' };
     node?: NodeRef;
@@ -192,13 +194,14 @@ export function readPayload(event: React.DragEvent): DropPayload {
     const cell = cellRaw ? (JSON.parse(cellRaw) as { row: number; col: number }) : undefined;
     const nodeRaw = event.dataTransfer.getData('text/xing-node');
     const node = nodeRaw ? (JSON.parse(nodeRaw) as NodeRef) : undefined;
+    const dsl = event.dataTransfer.getData('text/xing-dsl') || undefined;
     const batchRaw = event.dataTransfer.getData('text/xing-batch');
     let batch: CellBatch | undefined;
     try {
         const parsed = batchRaw ? JSON.parse(batchRaw) as CellBatch : undefined;
         if (parsed && Array.isArray(parsed.cells)) batch = { ...parsed, cells: orderedCells(parsed.cells) };
     } catch { /* External/malformed drag data is ignored. */ }
-    return { word, fn, cell, node, batch };
+    return { word, dsl, fn, cell, node, batch };
 }
 
 
@@ -329,7 +332,7 @@ function NodeBox({
             setHover(false);
             const payload = readPayload(event);
             if (
-                payload.word !== undefined ||
+                payload.word !== undefined || payload.dsl !== undefined ||
                 payload.fn !== undefined ||
                 payload.node !== undefined
             ) {
@@ -638,7 +641,7 @@ export function CellCanvas({
     onDropRoot,
     size = SIZE,
 }: CellCanvasProps) {
-    const layout = useMemo(() => layoutCell(node, dictionary, { spreadOver: true }), [node, dictionary.revision]);
+    const layout = useMemo(() => layoutCell(node, dictionary, { spreadOver: true }), [node]);
 
     const pad = 16;
     const inner = Math.max(40, size - pad * 2);
@@ -692,7 +695,7 @@ export function CellCanvas({
                 event.preventDefault();
                 event.stopPropagation();
                 const payload = readPayload(event);
-                if (payload.word !== undefined || payload.fn !== undefined) onDropRoot(payload);
+                if (payload.word !== undefined || payload.dsl !== undefined || payload.fn !== undefined) onDropRoot(payload);
             }}
         >
             <div className="cell-inner" style={{ inset: pad }}>
@@ -1005,7 +1008,7 @@ export function GridEditor({
                 onDrop={(event) => {
                     const payload = readPayload(event);
                     if (
-                        payload.word !== undefined ||
+                        payload.dsl !== undefined || payload.word !== undefined ||
                         payload.fn !== undefined ||
                         payload.cell !== undefined ||
                         payload.node !== undefined ||
@@ -1228,19 +1231,21 @@ interface RenderViewProps {
     size?: number;
     highlight?: { row: number; col: number } | null;
     onPick?: (row: number, col: number) => void;
+    renderSettings?: RenderSettings;
 }
 
 /** 渲染视图：只显示最终效果，等比、无编辑痕迹。 */
-export function RenderView({ rows, fg, bg, size = 148, highlight, onPick }: RenderViewProps) {
-    // 游戏里横向步进 1.0（字挨着字），纵向步进 1.5（行间留半个格）
-    const { inset, lineGap } = sentenceMetrics(size);
+export function RenderView({ rows, fg, bg, size = 148, highlight, onPick, renderSettings }: RenderViewProps) {
+    const settings = normalizeRenderSettings(renderSettings, { stroke: fg, background: bg });
+    const glyphSize = size * settings.glyphScale;
+    const { inset, cellStep, lineGap, letterGap } = sentenceMetrics(glyphSize, settings.lineSpacing, settings.letterSpacing);
     return (
-        <div className="render-view" style={{ background: bg, gap: lineGap }}>
+        <div className="render-view" style={{ background: settings.background, gap: lineGap, width: 'max-content', minWidth: '100%' }}>
             {rows.map((row, rowIndex) => (
                 <div
                     className="render-row"
                     key={rowIndex}
-                    style={{ gap: 0, minHeight: row.length === 0 ? size : undefined }}
+                    style={{ gap: letterGap, minHeight: cellStep }}
                 >
                     {row.map((cell, colIndex) => {
                         const layout = layoutSentenceCell(cell, dictionary);
@@ -1250,13 +1255,13 @@ export function RenderView({ rows, fg, bg, size = 148, highlight, onPick }: Rend
                             <div
                                 key={`${rowIndex}-${colIndex}`}
                                 className={`render-cell ${selected ? 'render-cell-selected' : ''}`}
-                                style={{ padding: Math.max(0, inset - 1) }}
+                                style={{ padding: Math.max(0, inset - 1), flexShrink: 0, boxSizing: 'border-box', width: cellStep, height: cellStep }}
                                 onClick={() => onPick?.(rowIndex, colIndex)}
                             >
                                 {layout.shape.length > 0 ? (
-                                    <Glyph shape={layout.shape} size={size} stroke={fg} strokeWidth={SENTENCE_STROKE_WIDTH} normalize={false} />
+                                    <Glyph shape={layout.shape} size={glyphSize} stroke={settings.stroke} strokeWidth={settings.strokeWidth} normalize={false} />
                                 ) : (
-                                    <div style={{ width: size, height: size }} />
+                                    <div style={{ width: glyphSize, height: glyphSize }} />
                                 )}
                             </div>
                         );

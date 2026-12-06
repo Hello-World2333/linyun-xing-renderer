@@ -4,7 +4,8 @@ import { DeleteOutlined, SearchOutlined, UndoOutlined } from '@ant-design/icons'
 import { WORDS } from '../data';
 import { makeSignature, similarityHandwriting, type Signature } from '../xing/signature';
 import type { Vec2 } from '../xing/geometry';
-import { WordGlyph } from './Glyph';
+import { WordGlyph, Glyph } from './Glyph';
+import type { NotedGlyph } from '../xing/notedGlyphs';
 
 const SIZE = 300;
 
@@ -24,6 +25,7 @@ interface Hit {
     word: string;
     zh: string;
     score: number;
+    glyph?: NotedGlyph;
 }
 
 interface Props {
@@ -31,10 +33,12 @@ interface Props {
     onClose: () => void;
     index: Map<string, Signature> | null;
     onUse: (word: string) => void;
+    notedGlyphs?: NotedGlyph[];
+    onUseGlyph?: (dsl: string) => void;
 }
 
 /** 手写搜索：在纸上写一个兴语字，按字形相似度找字典里最接近的词。 */
-export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
+export function HandwritingSearch({ open, onClose, index, onUse, notedGlyphs, onUseGlyph }: Props) {
     const [strokes, setStrokes] = useState<Vec2[][]>([]);
     const [drawing, setDrawing] = useState<Vec2[] | null>(null);
     // pointerup 时 state 可能还没刷新，用 ref 存一份最新的当前笔画
@@ -113,9 +117,13 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
             const score = similarityHandwriting(signature, sig);
             if (score > 0.25) scored.push({ word: entry.word, zh: entry.zh, score });
         }
+        for (const glyph of notedGlyphs ?? []) {
+            const score = similarityHandwriting(signature, makeSignature(glyph.shape));
+            if (score > 0.25) scored.push({ word: glyph.key, zh: glyph.note, score, glyph });
+        }
         scored.sort((a, b) => b.score - a.score);
         setHits(scored.slice(0, 8));
-    }, [index]);
+    }, [index, notedGlyphs]);
 
     // WORDS may mutate in place. The rebuilt index is the dictionary revision signal.
     useEffect(() => {
@@ -253,11 +261,12 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                             className="hw-card"
                             key={hit.word}
                             onClick={() => {
-                                onUse(hit.word);
+                                if (hit.glyph) onUseGlyph?.(hit.glyph.dsl);
+                                else onUse(hit.word);
                                 close();
                             }}
                         >
-                            <WordGlyph word={hit.word} size={64} background="#0d0d10" />
+                            {hit.glyph ? <Glyph shape={hit.glyph.shape} size={64} background="#0d0d10" /> : <WordGlyph word={hit.word} size={64} background="#0d0d10" />}
                             <div className="hw-zh">{hit.zh}</div>
                             <div className="hw-en">{hit.word}</div>
                             <Progress

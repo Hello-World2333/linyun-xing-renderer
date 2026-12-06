@@ -56,6 +56,7 @@ export function searchWords(
         return entries.map((entry) => ({ entry, score: 0 })).sort(byWord);
     }
 
+    const normalizedQuery = q.toLowerCase();
     const hits: SearchHit[] = [];
     for (const entry of entries) {
         let best = 0;
@@ -70,7 +71,12 @@ export function searchWords(
             const score = fieldScore(note, q) * 6.5;
             if (score > best) best = score;
         }
-        if (entry.word.toLowerCase() === q.toLowerCase()) best += 12;
+        // 中文名中的括号是说明，例如「到（终点标记）」的短名仍是「到」。
+        // 短名精确匹配高于释义和本地注释，英文词条名精确匹配仍然最高。
+        const zh = entry.zh.trim().toLowerCase();
+        const shortName = zh.replace(/（[^（）]*）|\([^()]*\)|【[^【】]*】|\[[^\[\]]*\]/gu, '').trim();
+        if (zh === normalizedQuery || shortName === normalizedQuery) best += 8;
+        if (entry.word.toLowerCase() === normalizedQuery) best += 12;
         if (best > 0) hits.push({ entry, score: best });
     }
 

@@ -71,7 +71,7 @@ export function WordGlyph({
         } catch {
             return null;
         }
-    }, [word, dictionary.revision]);
+    }, [word]);
 
     return <Glyph shape={shape} size={size} {...rest} />;
 }

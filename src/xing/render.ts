@@ -48,24 +48,31 @@ export function shapeToSvg(
 /** 游戏以 1 单位字格放置 0.8 单位字形；SVG 本身含 0.1 的坐标留白。 */
 export const SENTENCE_GLYPH_RATIO = 0.8;
 export const SENTENCE_INSET_RATIO = (1 / (1.1 * SENTENCE_GLYPH_RATIO) - 1) / 2;
-/** 归一化路径缩放到 0.8 单位时，线宽为游戏的 0.05 单位。 */
-export const SENTENCE_STROKE_WIDTH = 0.125;
+/** 游戏正文 Sprite 实测有效线宽约占字格 3.41%–3.64%；0.086 对应 3.44%。 */
+export const SENTENCE_STROKE_WIDTH = 0.086;
 export const SENTENCE_LINE_SPACING = 1.5;
 
 /** cell 表示字形 SVG 边长；实际步进包含外围留白。预览和导出共用。 */
-export function sentenceMetrics(cell: number, lineSpacing = SENTENCE_LINE_SPACING) {
+export function sentenceMetrics(cell: number, lineSpacing = SENTENCE_LINE_SPACING, letterSpacing = 0) {
     const inset = cell * SENTENCE_INSET_RATIO;
+    const cellStep = cell + inset * 2;
     return {
         inset,
-        columnStep: cell + inset * 2,
-        rowStep: (cell + inset * 2) * lineSpacing,
-        lineGap: (cell + inset * 2) * (lineSpacing - 1),
+        cellStep,
+        columnStep: cellStep * (1 + letterSpacing),
+        rowStep: cellStep * lineSpacing,
+        letterGap: cellStep * letterSpacing,
+        lineGap: cellStep * (lineSpacing - 1),
     };
 }
 
 export interface SentenceOptions {
     /** 每个字形 SVG 的边长（px），不含格子外围留白。 */
     cell?: number;
+    /** 字形与字格的整体缩放，默认 1，保留游戏比例。 */
+    glyphScale?: number;
+    /** 额外字间距，按字格倍数计，默认 0。 */
+    letterSpacing?: number;
     /** 外边距（px）。 */
     padding?: number;
     /** 行距倍数：游戏里横向步进 1.0、纵向步进 1.5。 */
@@ -81,7 +88,7 @@ export interface SentenceOptions {
  * 外围留白、字形大小和行距共用 sentenceMetrics，保持与 RenderView 一致。
  */
 export function sentenceToSvg(rows: Shape[][], options: SentenceOptions = {}): string {
-    const cell = options.cell ?? 256;
+    const cell = (options.cell ?? 256) * (options.glyphScale ?? 1);
     const padding = options.padding ?? 24;
     const lineSpacing = options.lineSpacing ?? SENTENCE_LINE_SPACING;
     const stroke = options.stroke ?? '#FFE6B3';
@@ -89,9 +96,9 @@ export function sentenceToSvg(rows: Shape[][], options: SentenceOptions = {}): s
     const strokeWidth = options.strokeWidth ?? SENTENCE_STROKE_WIDTH;
 
     const columns = Math.max(1, ...rows.map((row) => row.length));
-    const { inset, columnStep, rowStep } = sentenceMetrics(cell, lineSpacing);
-    const width = padding * 2 + columns * columnStep;
-    const height = padding * 2 + (Math.max(1, rows.length) - 1) * rowStep + columnStep;
+    const { inset, cellStep, columnStep, rowStep } = sentenceMetrics(cell, lineSpacing, options.letterSpacing ?? 0);
+    const width = padding * 2 + (columns - 1) * columnStep + cellStep;
+    const height = padding * 2 + (Math.max(1, rows.length) - 1) * rowStep + cellStep;
     const scale = cell / 2.2;
 
     const parts: string[] = [];
