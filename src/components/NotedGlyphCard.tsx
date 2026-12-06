@@ -44,8 +44,8 @@ export function NotedGlyphCard({ glyph, onUseGlyph, variant = 'card' }: {
             </div>
             <Button
                 size={row ? 'middle' : 'small'}
-                type={row ? 'default' : 'link'}
-                className={row ? 'palette-row-use' : 'entry-card-use'}
+                type={row ? 'default' : exact ? 'primary' : 'link'}
+                className={row ? 'palette-row-use' : exact ? undefined : 'entry-card-use'}
                 draggable={false}
                 aria-label={`使用备注字形：${glyph.note}`}
                 style={row ? { marginLeft: 'auto', flexShrink: 0, minHeight: 40 } : undefined}
