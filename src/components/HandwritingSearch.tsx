@@ -1,34 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Empty, Modal, Progress, Space, Typography } from 'antd';
+import { Button, Empty, Modal, Progress, Space } from 'antd';
 import { DeleteOutlined, SearchOutlined, UndoOutlined } from '@ant-design/icons';
 import { WORDS } from '../data';
 import { makeSignature, similarityHandwriting, type Signature } from '../xing/signature';
 import type { Vec2 } from '../xing/geometry';
 import { WordGlyph } from './Glyph';
 
-const { Text } = Typography;
-
 const SIZE = 300;
 
-/** 一笔就是一条直线段：方向吸附到 8 个方向，长度取投影。拐角请分成多笔。 */
-function snapTo8(stroke: Vec2[]): Vec2[] {
+/** 每笔按起终点吸附到八方向直线；预览和识别使用同一结果。 */
+function cleanStroke(stroke: Vec2[]): Vec2[] {
     if (stroke.length < 2) return stroke;
-    const start = stroke[0];
-    const end = stroke[stroke.length - 1];
-    const dx = end[0] - start[0];
-    const dy = end[1] - start[1];
+    const start = stroke[0], end = stroke[stroke.length - 1];
+    const dx = end[0] - start[0], dy = end[1] - start[1];
     if (Math.hypot(dx, dy) < 4) return [start];
-
     const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
-    const ux = Math.cos(angle);
-    const uy = Math.sin(angle);
-    const projected = dx * ux + dy * uy;
-
-    return [start, [start[0] + ux * projected, start[1] + uy * projected]];
+    const ux = Math.cos(angle), uy = Math.sin(angle);
+    const length = dx * ux + dy * uy;
+    return [start, [start[0] + ux * length, start[1] + uy * length]];
 }
-
-/** 实时预览和最终结果用同一套吸附，所见即所得。 */
-const liveSegment = (start: Vec2, current: Vec2): Vec2[] => snapTo8([start, current]);
 
 interface Hit {
     word: string;
@@ -96,8 +86,8 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
         return cancelDrawing;
     }, [open, cancelDrawing]);
 
-    const finish = (all: Vec2[][]) => {
-        if (!all.some((stroke) => snapTo8(stroke).length > 1) || index === null) {
+    const finish = useCallback((all: Vec2[][]) => {
+        if (!all.some((stroke) => cleanStroke(stroke).length > 1) || index === null) {
             setHits([]);
             return;
         }
@@ -105,7 +95,7 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
         const shape = all
             .filter((stroke) => stroke.length > 1)
             .map((stroke) =>
-                snapTo8(stroke).map(
+                cleanStroke(stroke).map(
                     ([x, y]) => [x / (SIZE / 2) - 1, 1 - y / (SIZE / 2)] as Vec2,
                 ),
             );
@@ -125,7 +115,12 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
         }
         scored.sort((a, b) => b.score - a.score);
         setHits(scored.slice(0, 8));
-    };
+    }, [index]);
+
+    // WORDS may mutate in place. The rebuilt index is the dictionary revision signal.
+    useEffect(() => {
+        if (open && strokes.length > 0) finish(strokes);
+    }, [open, strokes, finish]);
 
     const toPath = (all: Vec2[][]): string =>
         all
@@ -137,13 +132,8 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
             )
             .join(' ');
 
-    // 已完成的笔画：吸附后的形状
-    const donePath = useMemo(() => toPath(strokes.map(snapTo8)), [strokes]);
-    // 正在画的这一笔：实时从起点吸到当前点
-    const livePath = useMemo(() => {
-        if (drawing === null || drawing.length === 0) return '';
-        return toPath([liveSegment(drawing[0], drawing[drawing.length - 1])]);
-    }, [drawing]);
+    const donePath = useMemo(() => toPath(strokes), [strokes]);
+    const livePath = useMemo(() => drawing ? toPath([cleanStroke(drawing)]) : '', [drawing]);
 
     return (
         <Modal
@@ -198,12 +188,11 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                 onPointerUp={(event) => {
                     if (event.pointerId !== activePointerRef.current) return;
                     const current = drawingRef.current;
-                    const completed = current === null ? null : [current[0], toLocal(event)];
+                    const completed = current === null ? null : cleanStroke([...current, toLocal(event)]);
                     cancelDrawing();
-                    if (completed === null || snapTo8(completed).length < 2) return;
+                    if (completed === null || completed.length < 2) return;
                     const next = [...strokes, completed];
                     setStrokes(next);
-                    finish(next);
                 }}
                 onPointerCancel={(event) => {
                     if (event.pointerId === activePointerRef.current) cancelDrawing();
@@ -242,7 +231,6 @@ export function HandwritingSearch({ open, onClose, index, onUse }: Props) {
                         const next = wasDrawing ? strokes : strokes.slice(0, -1);
                         setStrokes(next);
                         if (next.length === 0) setHits(null);
-                        else finish(next);
                     }}
                     icon={<UndoOutlined />}
                 >

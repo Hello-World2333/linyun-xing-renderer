@@ -1,4 +1,5 @@
 import { bounds, type Shape } from './geometry';
+import { localSimilarity, makeLocalSignature, type LocalSignature } from './handwriting';
 
 export interface Signature {
     size: number;
@@ -10,6 +11,8 @@ export interface Signature {
     ink: number;
     /** 宽、高分别归一化的辅助签名，只用于容忍有限的手写比例误差。 */
     flexible?: Signature;
+    /** 局部形状描述，与栅格并存；旧签名仍可使用原匹配路径。 */
+    local?: LocalSignature;
 }
 
 const DEFAULT_SIZE = 24;
@@ -18,6 +21,7 @@ const DEFAULT_SIZE = 24;
 export function makeSignature(shape: Shape, size = DEFAULT_SIZE): Signature {
     const signature = rasterizeSignature(shape, size, false);
     signature.flexible = rasterizeSignature(shape, size, true);
+    signature.local = makeLocalSignature(shape);
     return signature;
 }
 
@@ -126,10 +130,11 @@ export function similarityShifted(a: Signature, b: Signature, radius = 1): numbe
 }
 
 /**
- * 精确等比匹配优先；比例在两倍以内时允许辅助匹配，并按比例误差降权。
- * 宽高比分别归一化不会影响原始签名，细长横/竖线也不会被误当作同一形状。
+ * 新签名用局部线段的一对一匹配，允许部件的位置/尺寸误差，并保留相对结构。
+ * 旧签名回退到等比/有限比例变形的栅格匹配，保持现有调用兼容。
  */
 export function similarityHandwriting(a: Signature, b: Signature, radius = 2): number {
+    if (a.local && b.local) return localSimilarity(a.local, b.local);
     const exact = similarityShifted(a, b, radius);
     if (!a.flexible || !b.flexible || a.aspect <= 0 || b.aspect <= 0) return exact;
     const aspectError = Math.abs(Math.log(a.aspect / b.aspect));

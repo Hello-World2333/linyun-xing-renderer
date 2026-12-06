@@ -1,0 +1,133 @@
+import { useEffect, useRef, useImperativeHandle, type Ref } from 'react';
+import { EditorState } from '@codemirror/state';
+import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars, drawSelection } from '@codemirror/view';
+import { bracketMatching, indentOnInput, StreamLanguage, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import { setDiagnostics } from '@codemirror/lint';
+import { tags } from '@lezer/highlight';
+import { dictionary, WORDS } from '../data';
+import { BIN_OPS, UN_OPS, MODIFIER_FLAGS } from '../xing/geometry';
+import type { DslError } from '../xing/dsl';
+
+const functions = new Set<string>([...BIN_OPS, ...UN_OPS, 'exp', 'line']);
+const modifiers = new Set(Object.keys(MODIFIER_FLAGS));
+const language = StreamLanguage.define({
+    token(stream) {
+        if (stream.eatSpace()) return null;
+        if (stream.match(/[()]/)) return 'bracket';
+        if (stream.match('|')) return 'separator';
+        if (stream.match(/[+-]\d+(?:\.\d+)?/)) return 'number';
+        const word = stream.match(/[A-Za-z0-9_.]+/);
+        if (word) {
+            const name = typeof word === 'object' ? word[0] : stream.current();
+            if (functions.has(name) && stream.peek() === '(') return 'keyword';
+            if (modifiers.has(name)) return 'modifier';
+            return dictionary.get(name) ? 'variableName' : 'invalid';
+        }
+        stream.next();
+        return 'invalid';
+    },
+    languageData: { closeBrackets: { brackets: ['('] } },
+});
+const colors = HighlightStyle.define([
+    { tag: tags.keyword, color: '#d9a7ff' },
+    { tag: tags.variableName, color: '#ffe6b3' },
+    { tag: tags.modifier, color: '#83d8cf' },
+    { tag: tags.number, color: '#91caff' },
+    { tag: tags.bracket, color: '#e4e4ed' },
+    { tag: tags.separator, color: '#a2a2b3' },
+    { tag: tags.invalid, color: '#ff9393' },
+]);
+
+export interface DslEditorHandle { focusAt: (pos: number) => void; format: () => void }
+interface Props {
+    value: string;
+    onChange: (value: string, cursor: number) => void;
+    onFormat: () => void;
+    error: DslError | null;
+    ref?: Ref<DslEditorHandle>;
+}
+
+/** CodeMirror keeps its own editing history; external paper edits arrive as transactions. */
+export function DslEditor({ value, onChange, onFormat, error, ref }: Props) {
+    const host = useRef<HTMLDivElement>(null);
+    const view = useRef<EditorView | null>(null);
+    const callbacks = useRef({ onChange, onFormat });
+    callbacks.current = { onChange, onFormat };
+    const external = useRef(false);
+    useImperativeHandle(ref, () => ({
+        focusAt(pos) {
+            const editor = view.current;
+            if (!editor) return;
+            const at = Math.max(0, Math.min(pos, editor.state.doc.length));
+            editor.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at) });
+            editor.focus();
+        },
+        format() { callbacks.current.onFormat(); },
+    }), []);
+    useEffect(() => {
+        if (!host.current) return;
+        const editor = new EditorView({
+            parent: host.current,
+            state: EditorState.create({ doc: value, extensions: [
+                lineNumbers(), highlightActiveLine(), highlightSpecialChars(), drawSelection(),
+                history(), indentOnInput(), bracketMatching(), closeBrackets(),
+                language, syntaxHighlighting(colors), EditorView.lineWrapping,
+                autocompletion({ override: [(context) => {
+                    const match = context.matchBefore(/[A-Za-z0-9_.]*/);
+                    if (!match || (!context.explicit && match.from === match.to)) return null;
+                    return { from: match.from, options: [
+                        ...[...functions].map((label) => ({ label, type: 'function', apply: `${label}()`, info: '结构函数' })),
+                        ...[...modifiers].map((label) => ({ label, type: 'keyword' })),
+                        ...WORDS.map((entry) => ({ label: entry.word, displayLabel: `${entry.word} · ${entry.zh}`, type: 'variable', info: entry.gloss })),
+                    ] };
+                }] }),
+                keymap.of([
+                    { key: 'Shift-Alt-f', run: () => { callbacks.current.onFormat(); return true; } },
+                    ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab,
+                ]),
+                EditorView.updateListener.of((update) => {
+                    if (update.docChanged && !external.current) callbacks.current.onChange(update.state.doc.toString(), update.state.selection.main.head);
+                }),
+                EditorView.contentAttributes.of({ 'aria-label': '兴语 DSL 编辑器', spellcheck: 'false' }),
+                EditorView.theme({
+                    '&': { backgroundColor: '#141419', color: '#e4e4ed', border: '1px solid #3b3b49', borderRadius: '6px', fontSize: '13px' },
+                    '&.cm-focused': { outline: '1px solid #d9b36c' },
+                    '.cm-scroller': { maxHeight: '260px', overflow: 'auto', fontFamily: 'ui-monospace, monospace' },
+                    '.cm-content': { minHeight: '76px', caretColor: '#ffe6b3', padding: '8px 0' },
+                    '.cm-gutters': { backgroundColor: '#101014', color: '#777786', border: 'none' },
+                    '.cm-activeLine': { backgroundColor: '#ffffff05' },
+                    '.cm-matchingBracket': { backgroundColor: '#d9b36c40', outline: '1px solid #d9b36c' },
+                    '.cm-tooltip': { backgroundColor: '#23232c', color: '#e4e4ed', border: '1px solid #464654' },
+                    '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: '#56507080' },
+                }, { dark: true }),
+            ] }),
+        });
+        view.current = editor;
+        return () => { editor.destroy(); view.current = null; };
+    }, []);
+    useEffect(() => {
+        const editor = view.current;
+        if (!editor || editor.state.doc.toString() === value) return;
+        external.current = true;
+        const old = editor.state.doc.toString();
+        let start = 0;
+        while (start < old.length && start < value.length && old[start] === value[start]) start++;
+        let end = old.length;
+        let newEnd = value.length;
+        while (end > start && newEnd > start && old[end - 1] === value[newEnd - 1]) { end--; newEnd--; }
+        editor.dispatch({ changes: { from: start, to: end, insert: value.slice(start, newEnd) } });
+        external.current = false;
+    }, [value]);
+    useEffect(() => {
+        const editor = view.current;
+        if (!editor) return;
+        const at = Math.min(error?.pos ?? 0, editor.state.doc.length);
+        editor.dispatch(setDiagnostics(editor.state, error ? [{ from: at, to: Math.min(at + 1, editor.state.doc.length), severity: 'error', message: error.message }] : []));
+    }, [error, value]);
+    return <div className="dsl-input" ref={host} onKeyDown={(event) => {
+        // Keep CodeMirror's undo and input keys out of the paper's global shortcuts.
+        if ((event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase())) event.stopPropagation();
+    }} />;
+}

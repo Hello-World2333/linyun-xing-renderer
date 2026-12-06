@@ -214,7 +214,7 @@ export function nodeToDsl(node: Node): string {
 }
 
 export function nodesToDsl(nodes: Node[]): string {
-    return nodes.map(nodeToDsl).join(' ');
+    return nodes.map((node, index) => nodeToDsl(node) + (index === nodes.length - 1 ? '' : node.kind === 'line' ? '\n' : ' ')).join('');
 }
 
 /** 求值：把一个节点渲染成字形。 */

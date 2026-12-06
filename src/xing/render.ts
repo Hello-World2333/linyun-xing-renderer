@@ -45,8 +45,11 @@ export function shapeToSvg(
     );
 }
 
-/** 以原预览 148px 字形、每侧 4px 内边距 + 1px 边框为统一比例。 */
-export const SENTENCE_INSET_RATIO = 5 / 148;
+/** 游戏以 1 单位字格放置 0.8 单位字形；SVG 本身含 0.1 的坐标留白。 */
+export const SENTENCE_GLYPH_RATIO = 0.8;
+export const SENTENCE_INSET_RATIO = (1 / (1.1 * SENTENCE_GLYPH_RATIO) - 1) / 2;
+/** 归一化路径缩放到 0.8 单位时，线宽为游戏的 0.05 单位。 */
+export const SENTENCE_STROKE_WIDTH = 0.125;
 export const SENTENCE_LINE_SPACING = 1.5;
 
 /** cell 表示字形 SVG 边长；实际步进包含外围留白。预览和导出共用。 */
@@ -55,8 +58,8 @@ export function sentenceMetrics(cell: number, lineSpacing = SENTENCE_LINE_SPACIN
     return {
         inset,
         columnStep: cell + inset * 2,
-        rowStep: cell * lineSpacing + inset * 2,
-        lineGap: cell * (lineSpacing - 1),
+        rowStep: (cell + inset * 2) * lineSpacing,
+        lineGap: (cell + inset * 2) * (lineSpacing - 1),
     };
 }
 
@@ -83,7 +86,7 @@ export function sentenceToSvg(rows: Shape[][], options: SentenceOptions = {}): s
     const lineSpacing = options.lineSpacing ?? SENTENCE_LINE_SPACING;
     const stroke = options.stroke ?? '#FFE6B3';
     const background = options.background ?? '#000000';
-    const strokeWidth = options.strokeWidth ?? 0.086;
+    const strokeWidth = options.strokeWidth ?? SENTENCE_STROKE_WIDTH;
 
     const columns = Math.max(1, ...rows.map((row) => row.length));
     const { inset, columnStep, rowStep } = sentenceMetrics(cell, lineSpacing);

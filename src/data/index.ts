@@ -1,4 +1,5 @@
 import raw from './words.json';
+import { UserDictionaryStore } from './userDictionary';
 import { Dictionary, type WordEntry } from '../xing/dictionary';
 
 import { canonicalWordName } from '../xing/wordNames';
@@ -18,3 +19,8 @@ export const BASE_WORDS = dictionary
     .baseWords()
     .slice()
     .sort((a, b) => a.zh.localeCompare(b.zh, 'zh-Hans-CN'));
+
+export const userDictionary = new UserDictionaryStore(dictionary, BASE_WORDS, () => {
+    if (typeof localStorage === 'undefined') throw new Error('此环境不支持本地存储');
+    return localStorage;
+});

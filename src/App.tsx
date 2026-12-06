@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
     Alert,
     App as AntApp,
@@ -27,7 +27,7 @@ import {
     ReloadOutlined,
     UndoOutlined,
 } from '@ant-design/icons';
-import { dictionary, WORDS } from './data';
+import { dictionary, WORDS, userDictionary } from './data';
 import {
     DslError,
     evalNode,
@@ -64,6 +64,10 @@ import { MODIFIER_LABELS } from './components/labels';
 
 import { encodeSpoilerDsl, decodeSpoilerDsl } from './xing/share';
 import { canonicalWordName } from './xing/wordNames';
+import { UnitConverter } from './components/UnitConverter';
+import { DslEditor, type DslEditorHandle } from './components/DslEditor';
+import { dslCellAt } from './xing/dslPositions';
+import { moveCellBatch, takeCellBatch, resolveCellBatch, type CellAddress, type CellBatch } from './components/multiselect';
 
 const { Text } = Typography;
 
@@ -158,7 +162,7 @@ const isEmptyPayload = (payload: DropPayload): boolean =>
     payload.word === undefined &&
     payload.fn === undefined &&
     payload.cell === undefined &&
-    payload.node === undefined;
+    payload.node === undefined && payload.batch === undefined;
 
 function cloneNode(node: EditorNode): EditorNode {
     return JSON.parse(JSON.stringify(node)) as EditorNode;
@@ -196,7 +200,7 @@ function cellDsl(cell: EditorNode): string {
 }
 
 function rowsToDsl(rows: EditorNode[][]): string {
-    return rows.map((row) => row.map(cellDsl).join(' ')).join(' line() ');
+    return rows.map((row) => row.map(cellDsl).join(' ')).join(' line()\n');
 }
 
 /** 空格子本身是合法的（DSL 里就是 |），但函数里留空的参数算未完成。 */
@@ -231,6 +235,8 @@ function initialRows(): EditorNode[][] {
 }
 
 export default function App() {
+    const dictionaryRevision = useSyncExternalStore(userDictionary.subscribe, userDictionary.getRevision);
+    const [selectedCells, setSelectedCells] = useState<CellAddress[]>([]);
     const [rows, setRows] = useState<EditorNode[][]>(() => loadStoredRows() ?? initialRows());
     const [selection, setSelection] = useState<Selection | null>({ row: 0, col: 0, path: [] });
     const [mobilePanel, setMobilePanel] = useState<'editor' | 'palette' | 'dictionary'>('editor');
@@ -240,6 +246,7 @@ export default function App() {
     const [clip, setClip] = useState<EditorNode[]>(() => loadClip());
     const [notes, setNotes] = useState<Record<string, string>>(() => loadNotes());
     const [hwOpen, setHwOpen] = useState(false);
+    const [unitsOpen, setUnitsOpen] = useState(false);
     const [shareOpen, setShareOpen] = useState(false);
     const [shareText, setShareText] = useState('');
     const [shareError, setShareError] = useState<string | null>(null);
@@ -250,6 +257,7 @@ export default function App() {
     });
     const [canUndo, setCanUndo] = useState(false);
     const [canRedo, setCanRedo] = useState(false);
+    const dslEditorRef = useRef<DslEditorHandle>(null);
     const [dslError, setDslError] = useState<DslError | null>(null);
     const [incomplete, setIncomplete] = useState(
         () => !(loadStoredRows() ?? initialRows()).every((row) => row.every(isCompleteCell)),
@@ -282,6 +290,8 @@ export default function App() {
     /* ---------- 字形索引 ---------- */
     useEffect(() => {
         let cancelled = false;
+        setIndex(null);
+        setProgress(0);
         const map = new Map<string, Signature>();
         let cursor = 0;
 
@@ -305,7 +315,7 @@ export default function App() {
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [dictionaryRevision]);
 
     /* ---------- 选中格子的字形与匹配 ---------- */
     const selectedCell =
@@ -325,7 +335,7 @@ export default function App() {
             }
         }
         return evalEditor(selectedCell, dictionary);
-    }, [selectedCell, selectedNode]);
+    }, [selectedCell, selectedNode, dictionaryRevision]);
 
     const match = useMemo<MatchResult | null>(() => {
         if (index === null || selectedShape === null || selectedNode === null) return null;
@@ -451,6 +461,7 @@ export default function App() {
     /** 直接切换到某个快照（撤销/重做共用）。 */
     const applySnapshot = useCallback((next: EditorNode[][], nextClip?: EditorNode[]) => {
         setRows(next);
+        setSelectedCells([]);
         setDslError(null);
         const complete = next.every((row) => row.every(isCompleteCell));
         setIncomplete(!complete);
@@ -505,6 +516,8 @@ export default function App() {
     // Ctrl/Cmd+Z 撤销，Ctrl/Cmd+Shift+Z 或 Ctrl+Y 重做
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
+            const target = event.target;
+            if (target instanceof Element && target.closest('input, textarea, [contenteditable="true"]')) return;
             const modifier = event.ctrlKey || event.metaKey;
             if (!modifier) return;
             const key = event.key.toLowerCase();
@@ -643,8 +656,22 @@ export default function App() {
         [rows, clip, commit],
     );
 
+    const moveBatch = useCallback((batch: CellBatch, target: { row: number; index?: number }) => {
+        const next = moveCellBatch(rows, batch, target, cloneNode, clip);
+        if (!next.selection) return;
+        commit(next.rows);
+        setSelection(next.selection);
+        setSelectedCells(next.cells);
+    }, [rows, clip, commit]);
+
+    const copyCells = useCallback((cells: CellAddress[]) => {
+        const nodes = resolveCellBatch(rows, clip, { cells }).map(cloneNode);
+        if (nodes.length) setClipWithHistory([...clip, ...nodes].slice(-CLIP_LIMIT));
+    }, [rows, clip, setClipWithHistory]);
+
     const applyPayloadAt = useCallback(
         (row: number, col: number, path: number[], payload: DropPayload): boolean => {
+            if (payload.batch) { moveBatch(payload.batch, { row, index: col }); return true; }
             if (payload.word !== undefined) {
                 if (dictionary.get(payload.word) === undefined) return false;
                 const word = payload.word;
@@ -664,7 +691,7 @@ export default function App() {
             }
             return false;
         },
-        [updateCell, moveNode],
+        [updateCell, moveNode, moveBatch],
     );
 
     const handleDropAt = useCallback(
@@ -732,6 +759,7 @@ export default function App() {
 
     const handleAddCell = useCallback(
         (row: number, payload?: DropPayload) => {
+            if (payload?.batch) { moveBatch(payload.batch, { row, index: rows[row]?.length ?? 0 }); return; }
             if (payload !== undefined && isEmptyPayload(payload)) return;
             if (payload?.node !== undefined && payload.node.from === 'clip') {
                 const root = clip[payload.node.col];
@@ -771,12 +799,13 @@ export default function App() {
             commit(next);
             setSelection({ row, col: next[row].length - 1, path: [] });
         },
-        [rows, commit, takeNode, handleMoveCellTo, clip],
+        [rows, commit, takeNode, handleMoveCellTo, clip, moveBatch],
     );
 
     /** 在指定行的上面插入一行（可以带内容）。 */
     const handleInsertRow = useCallback(
         (index: number, payload?: DropPayload) => {
+            if (payload?.batch) { moveBatch(payload.batch, { row: index }); return; }
             let cell: EditorNode = { kind: 'empty' };
             if (payload !== undefined && !isEmptyPayload(payload)) {
                 if (payload.node !== undefined) {
@@ -821,11 +850,12 @@ export default function App() {
             commit(grid);
             setSelection({ row: Math.min(index, grid.length - 1), col: 0, path: [] });
         },
-        [rows, clip, commit, takeNode],
+        [rows, clip, commit, takeNode, moveBatch],
     );
 
     const handleAddRow = useCallback(
         (payload?: DropPayload) => {
+            if (payload?.batch) { moveBatch(payload.batch, { row: rows.length }); return; }
             if (payload !== undefined && isEmptyPayload(payload)) return;
             if (payload?.node !== undefined && payload.node.from === 'clip') {
                 const root = clip[payload.node.col];
@@ -870,7 +900,7 @@ export default function App() {
             commit(next);
             setSelection({ row: next.length - 1, col: 0, path: [] });
         },
-        [rows, commit, takeNode, clip],
+        [rows, commit, takeNode, clip, moveBatch],
     );
 
     const handleDeleteCell = useCallback(
@@ -897,6 +927,7 @@ export default function App() {
 
     const handleInsertCell = useCallback(
         (row: number, index: number, payload: DropPayload) => {
+            if (payload.batch) { moveBatch(payload.batch, { row, index }); return; }
             if (isEmptyPayload(payload)) return;
             let cell: EditorNode = { kind: 'empty' };
             if (payload.node !== undefined && payload.node.from === 'clip') {
@@ -935,7 +966,7 @@ export default function App() {
             commit(next);
             setSelection({ row, col: index, path: [] });
         },
-        [rows, commit, clip],
+        [rows, commit, clip, moveBatch],
     );
 
     const handleBlankDrop = useCallback(
@@ -992,9 +1023,30 @@ export default function App() {
         [clip, rows, commit, takeNode],
     );
 
+    const batchToClip = useCallback((batch: CellBatch) => {
+        const nodes = resolveCellBatch(rows, clip, batch).map(cloneNode);
+        if (!nodes.length) return;
+        pushHistory({ rows, clip });
+        if (batch.from !== 'clip' && !batch.copy) {
+            applySnapshot(takeCellBatch(rows, batch).rows);
+            setSelection({ row: 0, col: 0, path: [] });
+        }
+        setClip([...clip, ...nodes].slice(-CLIP_LIMIT));
+    }, [rows, clip, pushHistory, applySnapshot]);
+
     /** 拖到删除区：从书写板或剪切板里删掉。 */
     const deleteByPayload = useCallback(
         (payload: DropPayload) => {
+            if (payload.batch) {
+                if (payload.batch.from === 'clip') {
+                    const cols = new Set(payload.batch.cells.map((cell) => cell.col));
+                    setClipWithHistory(clip.filter((_, index) => !cols.has(index)));
+                } else {
+                    commit(takeCellBatch(rows, { ...payload.batch, copy: false }).rows);
+                    setSelection({ row: 0, col: 0, path: [] });
+                }
+                return;
+            }
             if (payload.node !== undefined) {
                 if (payload.node.from === 'clip') {
                     setClipWithHistory(clip.filter((_, index) => index !== payload.node?.col));
@@ -1017,7 +1069,7 @@ export default function App() {
                 commit(grid);
             }
         },
-        [rows, commit, takeNode],
+        [rows, clip, setClipWithHistory, commit, takeNode],
     );
 
     /* ---------- 选中路径上的编辑 ---------- */
@@ -1121,24 +1173,32 @@ export default function App() {
         if (entry) useWord(entry.word);
     }, [useWord]);
 
-    const handleDslChange = useCallback((value: string) => {
+    const handleDslChange = useCallback((value: string, cursor = 0) => {
         setDsl(value);
         try {
             const next = rowsFromDsl(value);
             pushHistory({ rows, clip }, 'dsl');
             setRows(next);
+            setSelectedCells([]);
+            setIncomplete(false);
             setDslError(null);
-            if (
-                selection === null ||
-                selection.row >= next.length ||
-                selection.col >= (next[selection.row]?.length ?? 0)
-            ) {
-                setSelection({ row: 0, col: 0, path: [] });
-            }
+            const at = dslCellAt(value, cursor);
+            setSelection(at && next[at.row]?.[at.col]
+                ? { ...at, path: [] }
+                : { row: 0, col: 0, path: [] });
         } catch (error) {
             setDslError(error instanceof DslError ? error : new DslError(String(error)));
         }
-    }, [rows, pushHistory, selection]);
+    }, [rows, clip, pushHistory]);
+
+    const formatDsl = useCallback(() => {
+        try {
+            const next = rowsFromDsl(dsl);
+            setDsl(rowsToDsl(next));
+        } catch (error) {
+            setDslError(error instanceof DslError ? error : new DslError(String(error)));
+        }
+    }, [dsl]);
 
     const dslErrorInfo = useMemo(() => {
         if (dslError === null) return null;
@@ -1154,10 +1214,7 @@ export default function App() {
 
     const focusDslError = useCallback(() => {
         if (dslErrorInfo === null) return;
-        const area = document.querySelector('.dsl-input textarea') as HTMLTextAreaElement | null;
-        if (area === null) return;
-        area.focus();
-        area.setSelectionRange(dslErrorInfo.pos, Math.min(dslErrorInfo.pos + 1, dsl.length));
+        dslEditorRef.current?.focusAt(dslErrorInfo.pos);
     }, [dslErrorInfo, dsl.length]);
 
     const saveBlob = (blob: Blob, filename: string) => {
@@ -1300,6 +1357,7 @@ export default function App() {
                             <Button icon={<EditOutlined />} onClick={() => setHwOpen(true)}>
                                 手写搜索
                             </Button>
+                            <Button onClick={() => setUnitsOpen(true)}>单位 / 进制换算</Button>
                             <Tooltip title="支持哪些写法？">
                                 <Button
                                     icon={<QuestionCircleOutlined />}
@@ -1421,6 +1479,9 @@ export default function App() {
                                     </div>
 
                                     <GridEditor
+                                        selectedCells={selectedCells}
+                                        onSelectedCellsChange={setSelectedCells}
+                                        onCopyCells={copyCells}
                                         rows={rows}
                                         selection={selection}
                                         onSelectCell={(row, col) =>
@@ -1602,7 +1663,9 @@ export default function App() {
                                     onDragOver={(event) => event.preventDefault()}
                                     onDrop={(event) => {
                                         event.preventDefault();
-                                        const node = clipFromPayload(readPayload(event));
+                                        const payload = readPayload(event);
+                                        if (payload.batch) { batchToClip(payload.batch); return; }
+                                        const node = clipFromPayload(payload);
                                         if (node !== null) {
                                             setClipWithHistory([...clip, node]);
                                         }
@@ -1629,6 +1692,7 @@ export default function App() {
                                                 selectedPath={null}
                                                 onSelect={() => undefined}
                                                 onDropAt={(path, payload) => {
+                                                    if (payload.batch) { batchToClip(payload.batch); return; }
                                                     const incoming = clipFromPayload(payload);
                                                     if (incoming === null) return;
                                                     setClipWithHistory(
@@ -1640,6 +1704,7 @@ export default function App() {
                                                     );
                                                 }}
                                                 onDropRoot={(payload) => {
+                                                    if (payload.batch) { batchToClip(payload.batch); return; }
                                                     const incoming = clipFromPayload(payload);
                                                     if (incoming === null) return;
                                                     setClipWithHistory(
@@ -1697,6 +1762,7 @@ export default function App() {
                                 <div className="panel-title">
                                     <span>DSL</span>
                                     <Space wrap>
+                                        <Button size="small" onClick={formatDsl} title="Shift+Alt+F">格式化</Button>
                                         <Button size="small" onClick={() => void copyDsl(true)}>防剧透复制</Button>
                                         <Button size="small" onClick={() => { setShareOpen(true); setShareError(null); }}>防剧透粘贴</Button>
                                     </Space>
@@ -1709,14 +1775,8 @@ export default function App() {
                                     )}
                                 </div>
                                 {copyStatus !== null ? <Alert closable onClose={() => setCopyStatus(null)} title={copyStatus} style={{ marginBottom: 8 }} /> : null}
-                                <Input.TextArea
-                                    className="dsl-input"
-                                    value={dsl}
-                                    onChange={(event) => handleDslChange(event.target.value)}
-                                    autoSize={{ minRows: 2, maxRows: 5 }}
-                                    spellCheck={false}
-                                    style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
-                                />
+                                <DslEditor ref={dslEditorRef} value={dsl} onChange={handleDslChange}
+                                    onFormat={formatDsl} error={dslError} />
                                 {dslError !== null && dslErrorInfo !== null && (
                                     <Alert
                                         style={{ marginTop: 8, cursor: 'pointer' }}
@@ -1739,6 +1799,8 @@ export default function App() {
                         <section className="col col-right">
                             <DictionaryPanel
                                 match={match}
+                                selectedNode={selectedNode}
+                                selectedShape={selectedShape}
                                 ready={index !== null}
                                 notes={notes}
                                 noteKey={selectedNoteKey}
@@ -1798,6 +1860,7 @@ export default function App() {
                             autoSize={{ minRows: 4, maxRows: 10 }} spellCheck={false} />
                         {shareError !== null ? <Alert type="error" title={shareError} style={{ marginTop: 8 }} /> : null}
                     </Modal>
+                    <UnitConverter open={unitsOpen} onClose={() => setUnitsOpen(false)} />
                     <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
                     <HandwritingSearch
                         open={hwOpen}

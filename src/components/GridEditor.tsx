@@ -4,11 +4,13 @@ import { CopyOutlined } from '@ant-design/icons';
 import { dictionary } from '../data';
 import { layoutCell, layoutSentenceCell } from '../xing/layout';
 import { bounds } from '../xing/geometry';
-import { sentenceMetrics, shapeToPath } from '../xing/render';
+import { sentenceMetrics, SENTENCE_STROKE_WIDTH, shapeToPath } from '../xing/render';
 import { Glyph } from './Glyph';
 import type { EditorNode } from '../xing/editor';
 import type { BinOp, UnOp } from '../xing/geometry';
 import { BIN_LABELS, UN_LABELS } from './labels';
+import { isNativeCopyTarget, orderedCells, type CellAddress, type CellBatch } from './multiselect';
+export type { CellAddress, CellBatch } from './multiselect';
 
 
 
@@ -74,9 +76,9 @@ function FnIcon({ op }: { op: string }) {
     if (op === 'un:t')
         return (
             <svg width={26} height={26} viewBox="0 0 26 26">
-                {box(6, 2, 14, 6, 'a')}
-                {box(2, 17, 10, 7, 'b')}
-                {box(14, 17, 10, 7, 'c')}
+                {box(8, 2, 10, 10, 'a')}
+                {box(2, 14, 10, 10, 'b')}
+                {box(14, 14, 10, 10, 'c')}
             </svg>
         );
     if (op === 'un:q')
@@ -104,16 +106,16 @@ function FnIcon({ op }: { op: string }) {
     if (op.startsWith('bin:')) {
         const relation = op.slice(4);
         const pos: Record<string, [number, number]> = {
-            ou: [10, 3],
-            od: [10, 15],
-            ol: [3, 10],
-            or: [15, 10],
+            ou: [9, 3],
+            od: [9, 15],
+            ol: [3, 9],
+            or: [15, 9],
             our: [15, 3],
             oul: [3, 3],
             odr: [15, 15],
             odl: [3, 15],
         };
-        const [ix, iy] = pos[relation] ?? [10, 10];
+        const [ix, iy] = pos[relation] ?? [9, 9];
         return (
             <svg width={26} height={26} viewBox="0 0 26 26">
                 {box(2, 2, 22, 22, 'outer')}
@@ -125,9 +127,11 @@ function FnIcon({ op }: { op: string }) {
         return (
             <svg width={26} height={26} viewBox="0 0 26 26">
                 {box(7, 7, 12, 12, 'a')}
-                <text x={13} y={18} textAnchor="middle" fontSize={11} fill="#d9b36c">
-                    {op === 'un:flr' ? '↔' : op === 'un:fud' ? '↕' : '⟳'}
-                </text>
+                <g fill="none" stroke="#d9b36c" strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round">
+                    {op === 'un:flr' ? <path d="M9 13H17 M11 11L9 13L11 15 M15 11L17 13L15 15" />
+                        : op === 'un:fud' ? <path d="M13 9V17 M11 11L13 9L15 11 M11 15L13 17L15 15" />
+                        : <path d="M16.5 11.5A4 4 0 1 0 16.5 15 M16.5 9V12H13.5" />}
+                </g>
             </svg>
         );
     return (
@@ -178,6 +182,7 @@ export type DropPayload = {
     fn?: string;
     cell?: { row: number; col: number; from?: 'board' | 'clip' };
     node?: NodeRef;
+    batch?: CellBatch;
 };
 
 export function readPayload(event: React.DragEvent): DropPayload {
@@ -187,7 +192,13 @@ export function readPayload(event: React.DragEvent): DropPayload {
     const cell = cellRaw ? (JSON.parse(cellRaw) as { row: number; col: number }) : undefined;
     const nodeRaw = event.dataTransfer.getData('text/xing-node');
     const node = nodeRaw ? (JSON.parse(nodeRaw) as NodeRef) : undefined;
-    return { word, fn, cell, node };
+    const batchRaw = event.dataTransfer.getData('text/xing-batch');
+    let batch: CellBatch | undefined;
+    try {
+        const parsed = batchRaw ? JSON.parse(batchRaw) as CellBatch : undefined;
+        if (parsed && Array.isArray(parsed.cells)) batch = { ...parsed, cells: orderedCells(parsed.cells) };
+    } catch { /* External/malformed drag data is ignored. */ }
+    return { word, fn, cell, node, batch };
 }
 
 
@@ -627,7 +638,7 @@ export function CellCanvas({
     onDropRoot,
     size = SIZE,
 }: CellCanvasProps) {
-    const layout = useMemo(() => layoutCell(node, dictionary, { spreadOver: true }), [node]);
+    const layout = useMemo(() => layoutCell(node, dictionary, { spreadOver: true }), [node, dictionary.revision]);
 
     const pad = 16;
     const inner = Math.max(40, size - pad * 2);
@@ -724,6 +735,9 @@ interface GridEditorProps {
     onMoveCellTo: (from: { row: number; col: number }, row: number, index: number) => void;
     onBlankDrop: (payload: DropPayload) => void;
     onInsertRow: (index: number, payload?: DropPayload) => void;
+    selectedCells?: CellAddress[];
+    onSelectedCellsChange?: (cells: CellAddress[]) => void;
+    onCopyCells?: (cells: CellAddress[]) => void;
 }
 
 export function GridEditor({
@@ -742,9 +756,30 @@ export function GridEditor({
     onBlankDrop,
     onCopyNode,
     onInsertRow,
+    selectedCells = [],
+    onSelectedCellsChange,
+    onCopyCells,
 }: GridEditorProps) {
     const [hoverCell, setHoverCell] = useState<string | null>(null);
     const [hoverZone, setHoverZone] = useState<string | null>(null);
+    const selected = orderedCells(selectedCells).filter(({ row, col }) => rows[row]?.[col] !== undefined);
+    const selectedKeys = new Set(selected.map(({ row, col }) => `${row}-${col}`));
+    const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+    const marqueeRef = useRef<{ pointerId: number; x: number; y: number; clientX: number; clientY: number } | null>(null);
+    const selectionChangeRef = useRef(onSelectedCellsChange);
+    selectionChangeRef.current = onSelectedCellsChange;
+    const suppressClickRef = useRef(false);
+
+    useEffect(() => {
+        const copy = (event: KeyboardEvent) => {
+            if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'c' || isNativeCopyTarget(event.target)) return;
+            if (!selected.length || !onCopyCells) return;
+            event.preventDefault();
+            onCopyCells(selected);
+        };
+        window.addEventListener('keydown', copy);
+        return () => window.removeEventListener('keydown', copy);
+    }, [selectedCells, rows, onCopyCells]);
 
     const acceptDrop = (event: React.DragEvent, action: (payload: DropPayload) => void) => {
         event.preventDefault();
@@ -820,6 +855,62 @@ export function GridEditor({
         };
     }, [stopPan]);
 
+    useEffect(() => {
+        const update = () => {
+            const drag = marqueeRef.current;
+            const el = scrollRef.current;
+            if (!drag || !el) return;
+            const rect = el.getBoundingClientRect();
+            const x = drag.clientX - rect.left - el.clientLeft + el.scrollLeft;
+            const y = drag.clientY - rect.top - el.clientTop + el.scrollTop;
+            const box = { left: Math.min(x, drag.x), top: Math.min(y, drag.y), width: Math.abs(x - drag.x), height: Math.abs(y - drag.y) };
+            setMarquee(box);
+            const cells: CellAddress[] = [];
+            for (const cell of el.querySelectorAll<HTMLElement>('[data-cell]')) {
+                const cr = cell.getBoundingClientRect();
+                const left = cr.left - rect.left - el.clientLeft + el.scrollLeft;
+                const top = cr.top - rect.top - el.clientTop + el.scrollTop;
+                if (left < box.left + box.width && left + cr.width > box.left && top < box.top + box.height && top + cr.height > box.top) {
+                    const [row, col] = cell.dataset.cell!.split('-').map(Number);
+                    cells.push({ row, col });
+                }
+            }
+            selectionChangeRef.current?.(orderedCells(cells));
+        };
+        const move = (event: PointerEvent) => {
+            const drag = marqueeRef.current;
+            if (!drag || event.pointerId !== drag.pointerId) return;
+            if (!(event.buttons & 1)) { end(); return; }
+            event.preventDefault();
+            drag.clientX = event.clientX;
+            drag.clientY = event.clientY;
+            update();
+        };
+        const end = () => {
+            const drag = marqueeRef.current;
+            marqueeRef.current = null;
+            setMarquee(null);
+            if (drag && scrollRef.current?.hasPointerCapture(drag.pointerId)) scrollRef.current.releasePointerCapture(drag.pointerId);
+        };
+        const up = (event: PointerEvent) => { if (event.pointerId === marqueeRef.current?.pointerId) end(); };
+        const el = scrollRef.current;
+        window.addEventListener('pointermove', move, { capture: true, passive: false });
+        window.addEventListener('pointerup', up, true);
+        window.addEventListener('pointercancel', up, true);
+        window.addEventListener('lostpointercapture', up, true);
+        window.addEventListener('blur', end);
+        el?.addEventListener('scroll', update);
+        return () => {
+            end();
+            window.removeEventListener('pointermove', move, true);
+            window.removeEventListener('pointerup', up, true);
+            window.removeEventListener('pointercancel', up, true);
+            window.removeEventListener('lostpointercapture', up, true);
+            window.removeEventListener('blur', end);
+            el?.removeEventListener('scroll', update);
+        };
+    }, []);
+
     // 新增格子/行之后，把选中的那格滚进可视区
     useEffect(() => {
         const container = scrollRef.current;
@@ -845,18 +936,27 @@ export function GridEditor({
         }
     }, [selection, rows]);
 
-    // 空白处按住左键、或者任意处按中键：平移编辑区，不用去够滚动条
+    // 空白左键框选；中键保留平移。
     const startPan = (event: React.PointerEvent<HTMLDivElement>) => {
         // 触摸和触控笔使用浏览器原生滚动，只有鼠标进入拖动平移逻辑。
         if (event.pointerType !== 'mouse') return;
         const el = scrollRef.current;
         if (!el) return;
         const target = event.target;
-        const blank =
-            target === el ||
-            (target instanceof Element &&
-                (target.classList.contains('grid-row') || target.classList.contains('grid-scroll')));
-        if (event.button !== 1 && !(event.button === 0 && blank)) return;
+        const blank = target instanceof Element && !target.closest('.grid-square, button, .insert-zone, .insert-row-zone, input, textarea, [contenteditable]');
+        if (event.button === 0 && blank) {
+            event.preventDefault();
+            suppressClickRef.current = true;
+            const rect = el.getBoundingClientRect();
+            const x = event.clientX - rect.left - el.clientLeft + el.scrollLeft;
+            const y = event.clientY - rect.top - el.clientTop + el.scrollTop;
+            marqueeRef.current = { pointerId: event.pointerId, x, y, clientX: event.clientX, clientY: event.clientY };
+            setMarquee({ left: x, top: y, width: 0, height: 0 });
+            onSelectedCellsChange?.([]);
+            el.setPointerCapture(event.pointerId);
+            return;
+        }
+        if (event.button !== 1) return;
 
         event.preventDefault();
         stopPan();
@@ -878,7 +978,19 @@ export function GridEditor({
             <div
                 className="grid-scroll"
                 ref={scrollRef}
-                onPointerDownCapture={startPan}
+                style={{ position: 'relative' }}
+                onPointerDownCapture={(event) => { suppressClickRef.current = false; startPan(event); }}
+                onClickCapture={(event) => {
+                    if (suppressClickRef.current) { event.stopPropagation(); suppressClickRef.current = false; }
+                }}
+                onDropCapture={(event) => {
+                    const payload = readPayload(event);
+                    if (!payload.batch) return;
+                    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-cell]') : null;
+                    if (!target) return;
+                    const [row, col] = target.dataset.cell!.split('-').map(Number);
+                    acceptDrop(event, () => onDropCell(row, col, payload));
+                }}
                 // Linux 的 PRIMARY 粘贴由兼容鼠标事件触发，需要在子节点之前取消。
                 onMouseDownCapture={(event) => {
                     if (event.button === 1 || panRef.current) event.preventDefault();
@@ -896,7 +1008,8 @@ export function GridEditor({
                         payload.word !== undefined ||
                         payload.fn !== undefined ||
                         payload.cell !== undefined ||
-                        payload.node !== undefined
+                        payload.node !== undefined ||
+                        payload.batch !== undefined
                     ) {
                         event.preventDefault();
                         onBlankDrop(payload);
@@ -927,6 +1040,7 @@ export function GridEditor({
                     {row.map((cell, colIndex) => {
                         const key = `${rowIndex}-${colIndex}`;
                         const isSelected = selection?.row === rowIndex && selection?.col === colIndex;
+                        const isGroupSelected = selectedKeys.has(key);
                         const zone = `${rowIndex}:${colIndex}`;
                         return (
                             <div className="grid-cell-wrap" key={key}>
@@ -953,10 +1067,34 @@ export function GridEditor({
                             </div>
                             <div
                                 data-cell={`${rowIndex}-${colIndex}`}
-                                className={`grid-square ${isSelected ? 'grid-square-selected' : ''} ${
+                                className={`grid-square ${isSelected || isGroupSelected ? 'grid-square-selected' : ''} ${
                                     hoverCell === key ? 'grid-square-hover' : ''
                                 }`}
+                                style={isGroupSelected ? { outline: '3px solid #d9b36c', outlineOffset: -3, backgroundColor: 'rgba(217,179,108,0.12)' } : undefined}
+                                aria-selected={isGroupSelected}
                                 draggable
+                                onClickCapture={(event) => {
+                                    if (event.ctrlKey || event.metaKey) {
+                                        event.preventDefault();
+                                        event.stopPropagation();
+                                        const base = selected.length ? selected : selection && rows[selection.row]?.[selection.col] !== undefined
+                                            ? [{ row: selection.row, col: selection.col }] : [];
+                                        const alreadySelected = base.some((cell) => cell.row === rowIndex && cell.col === colIndex);
+                                        onSelectedCellsChange?.(alreadySelected
+                                            ? base.filter((cell) => cell.row !== rowIndex || cell.col !== colIndex)
+                                            : orderedCells([...base, { row: rowIndex, col: colIndex }]));
+                                        return;
+                                    }
+                                    if (event.target instanceof Element && event.target.closest('button, .nbox-copy')) return;
+                                    onSelectedCellsChange?.([]);
+                                }}
+                                onDragStartCapture={(event) => {
+                                    if (!isGroupSelected || !selected.length) return;
+                                    event.stopPropagation();
+                                    event.dataTransfer.clearData();
+                                    event.dataTransfer.setData('text/xing-batch', JSON.stringify({ cells: selected, from: 'board', copy: event.ctrlKey || event.metaKey } satisfies CellBatch));
+                                    event.dataTransfer.effectAllowed = 'copyMove';
+                                }}
                                 onDragStart={(event) => {
                                     event.dataTransfer.setData(
                                         'text/xing-cell',
@@ -984,7 +1122,10 @@ export function GridEditor({
                                     node={cell}
                                     cellRef={{ row: rowIndex, col: colIndex }}
                                     source="board"
-                                    onCopy={(path) => onCopyNode(rowIndex, colIndex, path)}
+                                    onCopy={(path) => {
+                                        if (isGroupSelected && onCopyCells) onCopyCells(selected);
+                                        else onCopyNode(rowIndex, colIndex, path);
+                                    }}
                                     selectedPath={isSelected ? (selection?.path ?? []) : null}
                                     onSelect={(path) => onSelectPath(rowIndex, colIndex, path)}
                                     onDropAt={(path, payload) =>
@@ -1074,6 +1215,7 @@ export function GridEditor({
                 ＋ 新增一行
             </button>
 
+            {marquee ? <div aria-hidden style={{ position: 'absolute', pointerEvents: 'none', zIndex: 100, border: '1px solid #d9b36c', background: 'rgba(217,179,108,0.18)', ...marquee }} /> : null}
             </div>
         </div>
     );
@@ -1112,7 +1254,7 @@ export function RenderView({ rows, fg, bg, size = 148, highlight, onPick }: Rend
                                 onClick={() => onPick?.(rowIndex, colIndex)}
                             >
                                 {layout.shape.length > 0 ? (
-                                    <Glyph shape={layout.shape} size={size} stroke={fg} normalize={false} />
+                                    <Glyph shape={layout.shape} size={size} stroke={fg} strokeWidth={SENTENCE_STROKE_WIDTH} normalize={false} />
                                 ) : (
                                     <div style={{ width: size, height: size }} />
                                 )}

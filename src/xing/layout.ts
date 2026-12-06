@@ -99,7 +99,10 @@ interface LayoutNode {
 
 function layoutNode(node: EditorNode, dict: Dictionary, spreadOver: boolean): LayoutNode {
     if (node.kind === 'word') {
-        const shape = dict.shape(node.word);
+        // 删除用户词条后，已有纸面/剪切板仍保留可移动的缺字标记。
+        const shape: Shape = dict.get(node.word) ? dict.shape(node.word) : [
+            [[-0.8, -0.8], [0.8, 0.8]], [[-0.8, 0.8], [0.8, -0.8]],
+        ];
         return { shape, ghost: shape.map(() => false), regions: [], draws: new Map([['', shape]]) };
     }
 
