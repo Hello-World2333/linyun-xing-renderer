@@ -61,6 +61,18 @@ export function toNode(node: EditorNode): Node | null {
     }
 }
 
+/** 纸面节点写入 XCL；空白参数也是合法的文字参数，必须保留结构。 */
+export function editorNodeToDsl(node: EditorNode): string {
+    switch (node.kind) {
+        case 'empty': return '|';
+        case 'line': return 'line()';
+        case 'word': return nodeToDsl(node);
+        case 'bin': return `${node.op}(${editorNodeToDsl(node.a)} ${editorNodeToDsl(node.b)}${node.mod ? ` ${node.mod}` : ''})`;
+        case 'un': return `${node.op}(${editorNodeToDsl(node.a)})`;
+        case 'exp': return `exp(${editorNodeToDsl(node.a)} ${node.power >= 0 ? '+' : ''}${node.power})`;
+    }
+}
+
 /** 局部渲染：空槽不画，其它部分照常显示，方便拼字时看进度。 */
 export function evalEditor(node: EditorNode, dict: Dictionary): Shape | null {
     switch (node.kind) {
@@ -129,11 +141,7 @@ export function nodeAt(root: EditorNode, path: number[]): EditorNode {
 export type EditorSentence = EditorNode[];
 
 export function sentenceToDsl(cells: EditorSentence): string {
-    const parts = cells.map((cell) => {
-        if (cell.kind === 'line') return 'line()';
-        const node = toNode(cell);
-        return node === null ? '|' : nodeToDsl(node);
-    });
+    const parts = cells.map(editorNodeToDsl);
     return parts.join(' ');
 }
 
