@@ -17,10 +17,9 @@ import { ApartmentOutlined, BookOutlined, CodeOutlined, DownloadOutlined, EditOu
 import { dictionary, WORDS } from '../data';
 import type { Node } from '../xing/dsl';
 import type { Shape } from '../xing/geometry';
-import { searchWords } from '../xing/search';
 import type { WordEntry } from '../xing/dictionary';
 import { WordGlyph } from './Glyph';
-import { getNotedGlyphs, searchNotedGlyphs, type NotedGlyph } from '../xing/notedGlyphs';
+import { getNotedGlyphs, searchGlyphs, type NotedGlyph } from '../xing/notedGlyphs';
 import { NotedGlyphCard } from './NotedGlyphCard';
 
 const { Text, Paragraph, Title } = Typography;
@@ -125,21 +124,16 @@ export function DictionaryPanel({
         setNoteDraft(noteKey === null ? '' : (notes[noteKey] ?? ''));
     }, [noteKey, notes]);
 
-    const results =
-        query.trim() === ''
-            ? []
-            : searchWords(query, WORDS, Object.fromEntries(WORDS.map((entry) => [entry.word, `${entry.note} ${notes[entry.word] ?? ''}`])))
-                  .slice(0, 40)
-                  .map((hit) => hit.entry);
-
     const notedGlyphs = useMemo(() => getNotedGlyphs(notes), [notes]);
-    const notedResults = useMemo(
-        () => query.trim() ? searchNotedGlyphs(query, notedGlyphs).slice(0, 40) : [],
-        [query, notedGlyphs],
+    const results = useMemo(
+        () => query.trim() ? searchGlyphs(query, WORDS, notedGlyphs, notes, 40) : [],
+        [query, notedGlyphs, notes],
     );
     const exact = match?.exact[0];
     const notedMatches = match?.noted ?? [];
-    const resultCount = results.length + notedResults.length;
+    const resultCount = results.length;
+    const wordCount = results.filter(hit => hit.kind === 'word').length;
+    const notedCount = resultCount - wordCount;
 
     return (
         <div className="dict-panel">
@@ -284,20 +278,19 @@ export function DictionaryPanel({
                 ) : (
                     <>
                         <Text type="secondary" style={{ fontSize: 12 }}>
-                            找到 {resultCount} 条{results.length === 40 || notedResults.length === 40 ? '（继续输入可缩小范围）' : ''}
+                            找到 {resultCount} 条{wordCount === 40 || notedCount === 40 ? '（继续输入可缩小范围）' : ''}
                         </Text>
                         <div className="entry-grid">
-                            {results.map((entry) => (
+                            {results.map((hit) => hit.kind === 'noted' ? (
+                                <NotedGlyphCard key={`noted:${hit.glyph.key}`} glyph={hit.glyph} onUseGlyph={onUseGlyph} />
+                            ) : (
                                 <EntryCard
-                                    key={entry.word}
-                                    entry={entry}
-                                    note={notes[entry.word]}
+                                    key={hit.entry.word}
+                                    entry={hit.entry}
+                                    note={notes[hit.entry.word]}
                                     onOpen={onOpen}
                                     onUse={onUse}
                                 />
-                            ))}
-                            {notedResults.map((glyph) => (
-                                <NotedGlyphCard key={glyph.key} glyph={glyph} onUseGlyph={onUseGlyph} />
                             ))}
                         </div>
                     </>

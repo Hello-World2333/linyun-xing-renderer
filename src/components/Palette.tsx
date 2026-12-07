@@ -2,10 +2,9 @@ import { useMemo, useState } from 'react';
 import { Button, Empty, Input, Segmented, Tag, Typography } from 'antd';
 import { AppstoreOutlined, ClockCircleOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { BASE_WORDS, WORDS, dictionary } from '../data';
-import { searchWords } from '../xing/search';
 import type { WordEntry } from '../xing/dictionary';
 import { WordGlyph } from './Glyph';
-import { getNotedGlyphs, searchNotedGlyphs } from '../xing/notedGlyphs';
+import { getNotedGlyphs, searchGlyphs } from '../xing/notedGlyphs';
 import { NotedGlyphCard } from './NotedGlyphCard';
 
 interface Props {
@@ -22,21 +21,14 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
     const [query, setQuery] = useState('');
     const [tab, setTab] = useState<'base' | 'noted' | 'all'>('base');
 
-    const list = useMemo(() => {
-        if (tab === 'noted') return [];
-        // 搜索遵循当前分类；基础字页仅检索基础部件。
-        const source = tab === 'base' ? BASE_WORDS : WORDS;
-        const searchableNotes = Object.fromEntries(WORDS.map((entry) => [entry.word, `${entry.note} ${notes[entry.word] ?? ''}`]));
-        return searchWords(query, source, searchableNotes)
-            .slice(0, 200)
-            .map((hit) => hit.entry);
-    }, [tab, query, notes]);
-
     const notedGlyphs = useMemo(() => getNotedGlyphs(notes), [notes]);
-    const notedResults = useMemo(
-        () => tab !== 'base' ? searchNotedGlyphs(query, notedGlyphs).slice(0, 200) : [],
-        [query, tab, notedGlyphs],
-    );
+    const results = useMemo(() => {
+        // 分类限定检索来源；全部页将词条和备注字形按同一分数混排。
+        const source = tab === 'noted' ? [] : tab === 'base' ? BASE_WORDS : WORDS;
+        return searchGlyphs(query, source, tab === 'base' ? [] : notedGlyphs, notes, 200);
+    }, [tab, query, notes, notedGlyphs]);
+    const wordCount = results.filter(hit => hit.kind === 'word').length;
+    const notedCount = results.length - wordCount;
 
     const recentEntries = useMemo(
         () =>
@@ -108,42 +100,44 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
             ) : null}
 
             <div className="palette-list">
-                {list.length === 0 && notedResults.length === 0 ? (
+                {results.length === 0 ? (
                     <Empty
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
                         description={tab === 'noted' ? (notedGlyphs.length ? '没有匹配的备注字形' : '给自造字形添加备注后会显示在这里') : tab === 'all' ? '换个关键字试试' : '没有匹配的基础字'}
                     />
                 ) : (
-                    list.map((entry) => (
+                    results.map((hit) => hit.kind === 'noted' ? (
+                        <NotedGlyphCard key={`noted:${hit.glyph.key}`} glyph={hit.glyph} variant="row" onUseGlyph={onUseGlyph} />
+                    ) : (
                         <div
-                            key={entry.word}
+                            key={hit.entry.word}
                             className="palette-row"
-                            data-word={entry.word}
+                            data-word={hit.entry.word}
                             draggable
                             onDragStart={(event) => {
-                                event.dataTransfer.setData('text/xing-word', entry.word);
-                                event.dataTransfer.setData('text/plain', entry.word);
+                                event.dataTransfer.setData('text/xing-word', hit.entry.word);
+                                event.dataTransfer.setData('text/plain', hit.entry.word);
                                 event.dataTransfer.effectAllowed = 'copy';
                             }}
-                            onClick={() => onSelect(entry.word)}
-                            onDoubleClick={() => onUse(entry.word)}
-                            title={`${entry.zh}（${entry.word}）\n${entry.gloss}`}
+                            onClick={() => onSelect(hit.entry.word)}
+                            onDoubleClick={() => onUse(hit.entry.word)}
+                            title={`${hit.entry.zh}（${hit.entry.word}）\n${hit.entry.gloss}`}
                         >
-                            <WordGlyph key={`${entry.word}`} word={entry.word} size={34} />
+                            <WordGlyph key={`${hit.entry.word}`} word={hit.entry.word} size={34} />
                             <div className="palette-row-text">
-                                <span className="palette-zh">{entry.zh}</span>
-                                <span className="palette-en">{entry.word}</span>
+                                <span className="palette-zh">{hit.entry.zh}</span>
+                                <span className="palette-en">{hit.entry.word}</span>
                             </div>
                             <Button
                                 className="palette-row-use"
                                 icon={<PlusOutlined aria-hidden="true" />}
-                                title={`使用${entry.zh}`}
-                                aria-label={`使用${entry.zh}`}
+                                title={`使用${hit.entry.zh}`}
+                                aria-label={`使用${hit.entry.zh}`}
                                 draggable={false}
                                 style={{ marginLeft: 'auto', flexShrink: 0, minHeight: 40 }}
                                 onClick={(event) => {
                                     event.stopPropagation();
-                                    onUse(entry.word);
+                                    onUse(hit.entry.word);
                                 }}
                             >
                                 使用
@@ -151,10 +145,7 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
                         </div>
                     ))
                 )}
-                {notedResults.map((glyph) => (
-                    <NotedGlyphCard key={glyph.key} glyph={glyph} variant="row" onUseGlyph={onUseGlyph} />
-                ))}
-                {list.length === 200 || notedResults.length === 200 ? (
+                {wordCount === 200 || notedCount === 200 ? (
                     <Text type="secondary" style={{ fontSize: 12 }}>
                         每类最多显示 200 条，继续输入以缩小范围
                     </Text>
