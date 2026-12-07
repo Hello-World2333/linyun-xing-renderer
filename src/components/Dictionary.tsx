@@ -404,7 +404,7 @@ const DSL_ROWS = [
 ];
 
 const MOD_ROWS = [
-    ['lr / ud', 'eq 等大、first 前半更大、second 后半更大、spaced 间距大、tight 间距小、tighter 间距最小'],
+    ['lr / ud', 'eq 等大、first 前半更大、second 后半更大、spaced 间距大、tighter 间距小、tight 间距最小'],
     ['oi 等内嵌', 'more 内层更大、less 内层更小、tiny 内层最小'],
 ];
 
