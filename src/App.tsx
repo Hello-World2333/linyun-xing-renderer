@@ -71,6 +71,8 @@ import { loadRenderSettings, saveRenderSettings } from './xing/renderSettings';
 import { UnitConverter } from './components/UnitConverter';
 import { DslEditor, type DslEditorHandle } from './components/DslEditor';
 import { dslCellAt } from './xing/dslPositions';
+import { MessageLibrary } from './components/MessageLibrary';
+import { readMessages, writeMessages, validateMessageDsl, type XingMessage } from './xing/messages';
 import { moveCellBatch, takeCellBatch, resolveCellBatch, type CellAddress, type CellBatch } from './components/multiselect';
 
 const { Text } = Typography;
@@ -259,6 +261,14 @@ export default function App() {
     const [notes, setNotes] = useState<Record<string, string>>(() => loadNotes());
     const [hwOpen, setHwOpen] = useState(false);
     const [unitsOpen, setUnitsOpen] = useState(false);
+    const [libraryOpen, setLibraryOpen] = useState(false);
+    const [messageError, setMessageError] = useState<string | null>(null);
+    const [messageLibrary] = useState(() => {
+        try { return { items: readMessages(window.localStorage), error: null }; }
+        catch (error) { return { items: [] as XingMessage[], error: error instanceof Error ? error.message : '无法读取本地文章库' }; }
+    });
+    const [messages, setMessages] = useState(messageLibrary.items);
+    const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
     const [shareOpen, setShareOpen] = useState(false);
     const [shareText, setShareText] = useState('');
     const [shareError, setShareError] = useState<string | null>(null);
@@ -1202,6 +1212,51 @@ export default function App() {
         }
     }, [rows, clip, pushHistory]);
 
+    const persistMessages = (next: XingMessage[]): boolean => {
+        if (messageLibrary.error) { setMessageError(messageLibrary.error); return false; }
+        try {
+            writeMessages(window.localStorage, next);
+            setMessages(next);
+            setMessageError(null);
+            return true;
+        } catch { setMessageError('无法保存文章库：浏览器存储不可用或空间不足，请导出备份后重试'); return false; }
+    };
+    const saveMessage = (copy = false) => {
+        try {
+            if (incomplete) throw new Error('请先填完纸面上未完成的构件，再保存文章');
+            const content = validateMessageDsl(dsl, dictionary);
+            const current = copy ? undefined : messages.find(item => item.id === activeMessageId);
+            const now = new Date().toISOString();
+            const item: XingMessage = { id: current?.id ?? crypto.randomUUID(), dsl: content, createdAt: current?.createdAt ?? now, updatedAt: now };
+            const next = current ? messages.map(value => value.id === current.id ? item : value) : [...messages, item];
+            if (persistMessages(next)) setActiveMessageId(item.id);
+        } catch (error) { setMessageError(error instanceof Error ? error.message : '无法保存文章'); }
+    };
+    const openMessage = (item: XingMessage) => {
+        try {
+            const next = rowsFromDsl(item.dsl);
+            pushHistory({ rows, clip });
+            applySnapshot(normalizeGrid(next));
+            setSelection({ row: 0, col: 0, path: [] });
+            setActiveMessageId(item.id);
+            setMessageError(null);
+            setLibraryOpen(false);
+        } catch (error) { setMessageError(error instanceof Error ? error.message : '无法打开文章'); }
+    };
+    const newMessage = () => {
+        pushHistory({ rows, clip });
+        applySnapshot(initialRows());
+        setSelection({ row: 0, col: 0, path: [] });
+        setActiveMessageId(null);
+        setMessageError(null);
+        setLibraryOpen(false);
+    };
+    const activeMessage = messages.find(item => item.id === activeMessageId);
+    const messageDirty = (() => {
+        if (!activeMessage || incomplete || dslError) return true;
+        try { return validateMessageDsl(dsl, dictionary) !== activeMessage.dsl; } catch { return true; }
+    })();
+
     const formatDsl = useCallback(() => {
         try {
             const next = rowsFromDsl(dsl);
@@ -1364,6 +1419,7 @@ export default function App() {
                             <Button icon={<EditOutlined />} onClick={() => setHwOpen(true)}>
                                 手写搜索
                             </Button>
+                            <Button onClick={() => setLibraryOpen(true)}>文章库{activeMessage && messageDirty ? ' · 未保存' : ''}</Button>
                             <Button onClick={() => setUnitsOpen(true)}>单位 / 进制换算</Button>
                             <Tooltip title="支持哪些写法？">
                                 <Button
@@ -1877,6 +1933,13 @@ export default function App() {
                             autoSize={{ minRows: 4, maxRows: 10 }} spellCheck={false} />
                         {shareError !== null ? <Alert type="error" title={shareError} style={{ marginTop: 8 }} /> : null}
                     </Modal>
+                    <MessageLibrary open={libraryOpen} messages={messages} activeId={activeMessageId}
+                        dirty={messageDirty} error={messageError ?? messageLibrary.error}
+                        onClose={() => setLibraryOpen(false)} onSave={saveMessage} onOpen={openMessage} onNew={newMessage}
+                        onDelete={id => {
+                            if (persistMessages(messages.filter(item => item.id !== id)) && id === activeMessageId) setActiveMessageId(null);
+                        }}
+                        onImport={incoming => { persistMessages([...messages, ...incoming]); }} />
                     <UnitConverter open={unitsOpen} onClose={() => setUnitsOpen(false)} />
                     <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
                     <HandwritingSearch
