@@ -978,18 +978,47 @@ body {
     user-select: none;
 }
 
-.dsl-error-snippet {
-    margin: 6px 0 0;
-    font-family: ui-monospace, monospace;
-    font-size: 12px;
-    line-height: 1.45;
-    color: #ffb4a8;
-    background: rgba(255, 90, 70, 0.08);
+.dsl-problems {
+    height: 132px;
+    min-height: 64px;
+    max-height: 60dvh;
+    resize: vertical;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    overflow-anchor: none;
+    margin-top: 8px;
+    border: 1px solid #3b3b49;
     border-radius: 6px;
-    padding: 6px 8px;
-    overflow-x: auto;
-    white-space: pre;
+    background: #141419;
+    font-size: 12px;
 }
+
+.dsl-problems-title {
+    position: sticky;
+    top: 0;
+    padding: 6px 10px;
+    background: #202028;
+    color: #c9c9d5;
+}
+
+.dsl-problems-empty { padding: 10px; color: #9999aa; }
+
+.dsl-problem {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    background: transparent;
+    color: #ffb4a8;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    font: inherit;
+}
+
+.dsl-problem:hover, .dsl-problem:focus-visible { background: #ffffff0b; }
+.dsl-problem-location { flex-shrink: 0; color: #a2a2b3; font-family: ui-monospace, monospace; }
 
 /* 函数框的窗口标题栏 */
 .nbox-head {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useImperativeHandle, type Ref } from 'react';
+import { useEffect, useMemo, useRef, useImperativeHandle, type Ref } from 'react';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars, drawSelection } from '@codemirror/view';
 import { bracketMatching, indentOnInput, StreamLanguage, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
@@ -9,6 +9,7 @@ import { tags } from '@lezer/highlight';
 import { dictionary, WORDS } from '../data';
 import { BIN_OPS, UN_OPS, MODIFIER_FLAGS } from '../xing/geometry';
 import type { DslError } from '../xing/dsl';
+import { getNoteCompletions } from '../xing/notedGlyphs';
 
 const functions = new Set<string>([...BIN_OPS, ...UN_OPS, 'exp', 'line']);
 const modifiers = new Set(Object.keys(MODIFIER_FLAGS));
@@ -40,28 +41,35 @@ const colors = HighlightStyle.define([
     { tag: tags.invalid, color: '#ff9393' },
 ]);
 
-export interface DslEditorHandle { focusAt: (pos: number) => void; format: () => void }
+export interface DslEditorHandle { focusAt: (pos: number, end?: number) => void; format: () => void }
 interface Props {
     value: string;
     onChange: (value: string, cursor: number) => void;
     onFormat: () => void;
     error: DslError | null;
+    notes: Record<string, string>;
     ref?: Ref<DslEditorHandle>;
 }
 
 /** CodeMirror keeps its own editing history; external paper edits arrive as transactions. */
-export function DslEditor({ value, onChange, onFormat, error, ref }: Props) {
+export function DslEditor({ value, onChange, onFormat, error, notes, ref }: Props) {
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView | null>(null);
     const callbacks = useRef({ onChange, onFormat });
     callbacks.current = { onChange, onFormat };
+    const noteOptions = useMemo(() => getNoteCompletions(notes).map(({ label, dsl, note }) => ({
+        label, displayLabel: `${label} · 备注`, type: 'text', apply: dsl,
+        detail: dsl, info: note,
+    })), [notes]);
+    const completionOptions = useRef(noteOptions);
+    completionOptions.current = noteOptions;
     const external = useRef(false);
     useImperativeHandle(ref, () => ({
-        focusAt(pos) {
+        focusAt(pos, end = pos) {
             const editor = view.current;
             if (!editor) return;
             const at = Math.max(0, Math.min(pos, editor.state.doc.length));
-            editor.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at) });
+            editor.dispatch({ selection: { anchor: at, head: Math.max(at, Math.min(end, editor.state.doc.length)) }, effects: EditorView.scrollIntoView(at) });
             editor.focus();
         },
         format() { callbacks.current.onFormat(); },
@@ -80,10 +88,15 @@ export function DslEditor({ value, onChange, onFormat, error, ref }: Props) {
                     return { from: match.from, options: [
                         ...[...functions].map((label) => ({ label, type: 'function', apply: `${label}()`, info: '结构函数' })),
                         ...[...modifiers].map((label) => ({ label, type: 'keyword' })),
+                        ...completionOptions.current,
                         ...WORDS.map((entry) => ({ label: entry.word, displayLabel: `${entry.word} · ${entry.zh}`, type: 'variable', info: entry.gloss })),
                     ] };
                 }] }),
                 keymap.of([
+                    { key: 'Ctrl-Enter', run: (editor) => {
+                        editor.dispatch(editor.state.replaceSelection('line()\n'), { scrollIntoView: true, userEvent: 'input' });
+                        return true;
+                    } },
                     { key: 'Shift-Alt-f', run: () => { callbacks.current.onFormat(); return true; } },
                     // Fall through to indentation only when no completion can be accepted.
                     { key: 'Tab', run: acceptCompletion },
@@ -125,8 +138,12 @@ export function DslEditor({ value, onChange, onFormat, error, ref }: Props) {
     useEffect(() => {
         const editor = view.current;
         if (!editor) return;
-        const at = Math.min(error?.pos ?? 0, editor.state.doc.length);
-        editor.dispatch(setDiagnostics(editor.state, error ? [{ from: at, to: Math.min(at + 1, editor.state.doc.length), severity: 'error', message: error.message }] : []));
+        const length = editor.state.doc.length;
+        editor.dispatch(setDiagnostics(editor.state, (error?.errors ?? []).map((item) => ({
+            from: Math.max(0, Math.min(item.pos, length)),
+            to: Math.max(0, Math.min(item.end, length)),
+            severity: 'error', message: item.message,
+        }))));
     }, [error, value]);
     return <div className="dsl-input" ref={host} onKeyDown={(event) => {
         // Keep CodeMirror's undo and input keys out of the paper's global shortcuts.

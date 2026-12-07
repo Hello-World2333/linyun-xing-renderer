@@ -55,6 +55,7 @@ import {
 } from './xing/dsl';
 import {
     evalEditor,
+    editorNodeToDsl,
     fromNode,
     toNode,
     updateAt,
@@ -225,26 +226,9 @@ function payloadExpression(payload: DropPayload): EditorNode | null {
     } catch { return null; }
 }
 
-function cellDsl(cell: EditorNode): string {
-    const node = toNode(cell);
-    return node === null ? '|' : nodeToDsl(node);
-}
-
 function rowsToDsl(rows: EditorNode[][]): string {
-    return rows.map((row) => row.map(cellDsl).join(' ')).join(' line()\n');
+    return rows.map((row) => row.map(editorNodeToDsl).join(' ')).join(' line()\n');
 }
-
-/** 空格子本身是合法的（DSL 里就是 |），但函数里留空的参数算未完成。 */
-function isCompleteNode(node: EditorNode, allowEmpty: boolean): boolean {
-    if (node.kind === 'empty' || node.kind === 'line') return allowEmpty;
-    if (node.kind === 'word') return true;
-    if (node.kind === 'bin') {
-        return isCompleteNode(node.a, false) && isCompleteNode(node.b, false);
-    }
-    return isCompleteNode(node.a, false);
-}
-
-const isCompleteCell = (node: EditorNode): boolean => isCompleteNode(node, true);
 
 function nodeAtPath(root: EditorNode, path: number[]): EditorNode | null {
     let node: EditorNode | null = root;
@@ -313,9 +297,6 @@ export default function App() {
         try { parseDsl(dsl, dictionary); return null; }
         catch (error) { return error instanceof DslError ? error : new DslError(String(error)); }
     });
-    const [incomplete, setIncomplete] = useState(
-        () => !rows.every((row) => row.every(isCompleteCell)),
-    );
     const [themeName, setThemeName] = useState<ThemeName>('ink');
     const [renderSettings, setRenderSettings] = useState(() => loadRenderSettings({ stroke: THEMES.ink.fg, background: THEMES.ink.bg }));
     const [renderSaveError, setRenderSaveError] = useState(false);
@@ -494,9 +475,7 @@ export default function App() {
         setRows(next);
         setSelectedCells([]);
         setDslError(null);
-        const complete = next.every((row) => row.every(isCompleteCell));
-        setIncomplete(!complete);
-        if (complete) setDsl(rowsToDsl(next));
+        setDsl(rowsToDsl(next));
         if (nextClip !== undefined) setClip(nextClip);
     }, []);
 
@@ -1229,7 +1208,6 @@ export default function App() {
             pushHistory({ rows, clip }, 'dsl');
             setRows(next);
             setSelectedCells([]);
-            setIncomplete(false);
             setDslError(null);
             const at = dslCellAt(value, cursor);
             setSelection(at && next[at.row]?.[at.col]
@@ -1250,7 +1228,7 @@ export default function App() {
         } catch { setMessageError('无法自动保存文章：浏览器存储不可用或空间不足，请导出备份后重试'); return false; }
     }, [messageLibrary.error]);
 
-    // 每次编辑即写入文章库；连同源码和未完成构件一起保存。
+    // 每次编辑即写入文章库；连同源码和纸面构件一起保存。
     useEffect(() => {
         try { window.localStorage.setItem(ACTIVE_MESSAGE_KEY, activeMessageId); }
         catch { setMessageError('无法保存当前文章标识，请导出备份'); return; }
@@ -1294,22 +1272,17 @@ export default function App() {
         }
     }, [dsl]);
 
-    const dslErrorInfo = useMemo(() => {
-        if (dslError === null) return null;
-        const pos = Math.max(0, Math.min(dslError.pos, dsl.length));
+    const dslErrors = useMemo(() => (dslError?.errors ?? []).map((error) => {
+        const pos = Math.max(0, Math.min(error.pos, dsl.length));
+        const end = Math.max(pos, Math.min(error.end, dsl.length));
         const before = dsl.slice(0, pos);
         const line = before.split('\n').length;
-        const lineStart = before.lastIndexOf('\n') + 1;
-        const column = pos - lineStart + 1;
-        const lineText = dsl.split('\n')[line - 1] ?? '';
-        const caret = ' '.repeat(Math.max(0, Math.min(column - 1, lineText.length))) + '^';
-        return { line, column, lineText, caret, pos };
-    }, [dslError, dsl]);
-
-    const focusDslError = useCallback(() => {
-        if (dslErrorInfo === null) return;
-        dslEditorRef.current?.focusAt(dslErrorInfo.pos);
-    }, [dslErrorInfo, dsl.length]);
+        const column = pos - before.lastIndexOf('\n');
+        const endBefore = dsl.slice(0, end);
+        const endLine = endBefore.split('\n').length;
+        const endColumn = end - endBefore.lastIndexOf('\n');
+        return { ...error, pos, end, line, column, endLine, endColumn };
+    }), [dslError, dsl]);
 
     const saveBlob = (blob: Blob, filename: string) => {
         const url = URL.createObjectURL(blob);
@@ -1818,7 +1791,7 @@ export default function App() {
 
                             <div className="panel">
                                 <div className="panel-title">
-                                    <span className="panel-heading"><CodeOutlined /> XCL <Tooltip title="Xing Composition Language"><QuestionCircleOutlined /></Tooltip></span>
+                                    <span className="panel-heading"><CodeOutlined /> XCL <Tooltip title="Xing Composition Language · Ctrl+Enter 插入 line() 并换行"><QuestionCircleOutlined /></Tooltip></span>
                                     <Space wrap>
                                         <Button size="small" icon={<CodeOutlined />} onClick={formatDsl} title="Shift+Alt+F">格式化</Button>
                                         <Button size="small" icon={<ShareAltOutlined />} onClick={() => void copyDsl(true)}>防剧透复制</Button>
@@ -1826,31 +1799,25 @@ export default function App() {
                                     </Space>
                                     {dslError !== null ? (
                                         <Tag color="red">语法错误</Tag>
-                                    ) : incomplete ? (
-                                        <Tag color="orange">未完成</Tag>
                                     ) : (
                                         <Tag color="green">语法正确</Tag>
                                     )}
                                 </div>
                                 {copyStatus !== null ? <Alert closable onClose={() => setCopyStatus(null)} title={copyStatus} style={{ marginBottom: 8 }} /> : null}
                                 <DslEditor ref={dslEditorRef} value={dsl} onChange={handleDslChange}
-                                    onFormat={formatDsl} error={dslError} />
-                                {dslError !== null && dslErrorInfo !== null && (
-                                    <Alert
-                                        style={{ marginTop: 8, cursor: 'pointer' }}
-                                        type="error"
-                                        showIcon
-                                        onClick={focusDslError}
-                                        title={`第 ${dslErrorInfo.line} 行 第 ${dslErrorInfo.column} 列：${dslError.message}`}
-                                        description={
-                                            <pre className="dsl-error-snippet">
-                                                {dslErrorInfo.lineText}
-                                                {'\n'}
-                                                {dslErrorInfo.caret}
-                                            </pre>
-                                        }
-                                    />
-                                )}
+                                    onFormat={formatDsl} error={dslError} notes={notes} />
+                                <div className="dsl-problems" aria-label="XCL 问题面板">
+                                    <div className="dsl-problems-title">问题 · {dslErrors.length}</div>
+                                    {dslErrors.length === 0 ? (
+                                        <div className="dsl-problems-empty">没有语法错误</div>
+                                    ) : dslErrors.map((error, index) => (
+                                        <button type="button" className="dsl-problem" key={`${error.pos}-${index}`}
+                                            onClick={() => dslEditorRef.current?.focusAt(error.pos, error.end)}>
+                                            <span className="dsl-problem-location">{error.line}:{error.column}–{error.endLine}:{error.endColumn}</span>
+                                            <span>{error.message}</span>
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
                         </section>
 
