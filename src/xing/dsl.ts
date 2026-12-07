@@ -22,13 +22,30 @@ export type Node =
     | { kind: 'un'; op: UnOp; a: Node }
     | { kind: 'exp'; a: Node; power: number };
 
+/** UTF-16 半开区间 [pos, end)；缺失内容定位在插入点（零宽区间）。 */
+export interface DslDiagnostic {
+    message: string;
+    pos: number;
+    end: number;
+}
+
+export interface DslParseResult {
+    /** 仅包含完整、合法的顶层表达式，错误表达式不会用占位节点替代。 */
+    nodes: Node[];
+    errors: DslDiagnostic[];
+}
+
 export class DslError extends Error {
     readonly pos: number;
+    readonly end: number;
+    readonly errors: readonly DslDiagnostic[];
 
-    constructor(message: string, pos = 0) {
+    constructor(message: string, pos = 0, end = pos, errors?: readonly DslDiagnostic[]) {
         super(message);
         this.name = 'DslError';
         this.pos = pos;
+        this.end = end;
+        this.errors = errors ?? [{ message, pos, end }];
     }
 }
 
@@ -52,144 +69,181 @@ class Parser {
     private pos = 0;
     private readonly text: string;
     private readonly dict: Dictionary;
+    private readonly errors: DslDiagnostic[] = [];
 
     constructor(text: string, dict: Dictionary) {
         this.text = text;
         this.dict = dict;
     }
 
-    parse(): Node[] {
+    parse(): DslParseResult {
         const nodes: Node[] = [];
         this.skipSpaces();
-
         while (this.pos < this.text.length) {
-            nodes.push(this.parseExpression());
+            const count = this.errors.length;
+            const node = this.parseExpression(0);
+            if (node !== null && this.errors.length === count) nodes.push(node);
             this.skipSpaces();
         }
+        if (nodes.length === 0 && this.errors.length === 0) {
+            this.report('请输入兴语表达式', 0, this.text.length);
+        }
+        // 外层缺失括号可能在内层诊断之后才被发现，始终按源码位置返回。
+        this.errors.sort((a, b) => a.pos - b.pos || a.end - b.end);
+        return { nodes, errors: this.errors };
+    }
 
-        if (nodes.length === 0) throw new DslError('请输入兴语表达式', 0);
-        return nodes;
+    private report(message: string, pos = this.pos, end = pos): void {
+        this.errors.push({ message, pos, end });
     }
 
     private skipSpaces(): void {
         while (this.pos < this.text.length && /\s/.test(this.text[this.pos])) this.pos += 1;
     }
 
-    private parseExpression(): Node {
+    private parseExpression(depth: number): Node | null {
         const start = this.pos;
-
         if (this.text[this.pos] === '|') {
             this.pos += 1;
             return { kind: 'blank' };
         }
-
         WORD_RE.lastIndex = this.pos;
         const match = WORD_RE.exec(this.text);
         if (match === null) {
-            throw new DslError(`未预期的符号：${JSON.stringify(this.text[this.pos] ?? '')}`, this.pos);
+            const symbol = String.fromCodePoint(this.text.codePointAt(this.pos)!);
+            this.pos += symbol.length;
+            this.report(`未预期的符号：${JSON.stringify(symbol)}`, start, this.pos);
+            return null;
         }
-
         const name = match[0];
         this.pos += name.length;
-
-        if (this.text[this.pos] === '(') {
-            return this.parseCall(name, start);
-        }
-
-        const entry = this.dict.get(name);
-        if (entry === undefined) {
-            throw new DslError(`未找到文字：${name}`, start);
+        if (this.text[this.pos] === '(') return this.parseCall(name, start, depth);
+        if (this.dict.get(name) === undefined) {
+            this.report(`未找到文字：${name}`, start, this.pos);
+            return null;
         }
         return { kind: 'word', word: name };
     }
 
-    private parseCall(name: string, start: number): Node {
+    private received(pos = this.pos, end = pos): string {
+        if (pos >= this.text.length) return '输入结束';
+        return JSON.stringify(this.text.slice(pos, end > pos ? end : pos + 1));
+    }
+
+    private signature(name: string): string {
+        if (name === 'line') return 'line()';
+        if (name === 'exp') return 'exp(word number)';
+        if (UNARY_FUNCS.has(name)) return `${name}(word)`;
+        const allowed = modifiersFor(name);
+        return `${name}(word word${allowed.length > 0 ? ` [modifier: ${allowed.join(' / ')}]` : ''})`;
+    }
+
+    private parseCall(name: string, start: number, depth: number): Node | null {
         const isBinary = BINARY_FUNCS.has(name);
         const isUnary = UNARY_FUNCS.has(name);
-
         if (!isBinary && !isUnary && name !== 'exp' && name !== 'line') {
-            throw new DslError(`未知的结构函数：${name}`, start);
+            this.report(`未知的结构函数：${name}`, start, this.pos);
+            this.skipCall();
+            return null;
         }
-
-        this.pos += 1; // 吃掉 '('
+        const errorCount = this.errors.length;
+        this.pos += 1; // '('
         this.skipSpaces();
-
-        if (name === 'line') {
-            this.expect(')');
-            return { kind: 'line' };
-        }
-
-        if (name === 'exp') {
-            const base = this.parseExpression();
-            this.skipSpaces();
-            const power = this.parseNumber();
-            this.skipSpaces();
-            this.expect(')');
-            return { kind: 'exp', a: base, power };
-        }
-
-        if (isUnary) {
-            const child = this.parseExpression();
-            this.skipSpaces();
-            this.expect(')');
-            return { kind: 'un', op: name as UnOp, a: child };
-        }
-
-        const a = this.parseExpression();
-        this.skipSpaces();
-        const b = this.parseExpression();
-        this.skipSpaces();
-
-        let mod: Modifier | undefined;
-
-        if (this.text[this.pos] !== ')') {
-            const keyword = this.readKeyword();
-            const allowed = modifiersFor(name);
-            if (!allowed.includes(keyword as Modifier)) {
-                throw new DslError(
-                    `未知修饰符：${keyword}${
-                        allowed.length > 0 ? `（可选：${allowed.join(' / ')}）` : ''
-                    }`,
-                    start,
-                );
+        const signature = this.signature(name);
+        const args: Node[] = [];
+        const wordCount = isBinary ? 2 : name === 'line' ? 0 : 1;
+        for (let i = 0; i < wordCount; i += 1) {
+            if (this.atCallEnd()) {
+                this.report(`${name} 的第 ${i + 1} 个参数需要文字表达式，得到${this.received()}；用法：${signature}`);
+                break;
             }
-            mod = keyword as Modifier;
+            const child = this.parseExpression(depth + 1);
+            if (child !== null) args.push(child);
             this.skipSpaces();
         }
-
-        this.expect(')');
-        return { kind: 'bin', op: name as BinOp, a, b, mod };
+        let power = 0;
+        if (name === 'exp') {
+            if (this.atCallEnd()) {
+                this.report(`exp 的第 2 个参数需要数字，得到${this.received()}；用法：${signature}`);
+            } else {
+                const numberStart = this.pos;
+                NUMBER_RE.lastIndex = this.pos;
+                const match = NUMBER_RE.exec(this.text);
+                if (match !== null && /[\s)]|^$/.test(this.text[this.pos + match[0].length] ?? '')) {
+                    this.pos += match[0].length;
+                    power = Number(match[0]);
+                    if (!Number.isFinite(power)) this.report(`exp 的第 2 个参数需要有限数字；用法：${signature}`, numberStart, this.pos);
+                } else {
+                    this.skipArgument();
+                    this.report(`exp 的第 2 个参数需要数字，得到${this.received(numberStart, this.pos)}；用法：${signature}`, numberStart, this.pos);
+                }
+                this.skipSpaces();
+            }
+        }
+        let mod: Modifier | undefined;
+        const allowed = modifiersFor(name);
+        if (isBinary && allowed.length > 0 && !this.atCallEnd()) {
+            const modStart = this.pos;
+            this.skipArgument();
+            const keyword = this.text.slice(modStart, this.pos);
+            if (allowed.includes(keyword as Modifier)) mod = keyword as Modifier;
+            else this.report(`需要右括号或可选修饰符（${allowed.join(' / ')}），得到未知修饰符：${keyword}；用法：${signature}`, modStart, this.pos);
+            this.skipSpaces();
+        }
+        while (!this.atCallEnd()) {
+            const extraStart = this.pos;
+            this.skipArgument();
+            this.report(`${name} 存在多余参数，需要右括号，得到${this.received(extraStart, this.pos)}；用法：${signature}`, extraStart, this.pos);
+            this.skipSpaces();
+        }
+        if (this.text[this.pos] === ')') this.pos += 1;
+        else this.report(`${name} 缺少")"，得到输入结束；用法：${signature}`);
+        if (name === 'line' && depth > 0) {
+            this.report('line 函数只能在顶层使用', start, this.pos);
+        }
+        if (this.errors.length !== errorCount) return null;
+        if (name === 'line') return { kind: 'line' };
+        if (name === 'exp') return { kind: 'exp', a: args[0], power };
+        if (isUnary) return { kind: 'un', op: name as UnOp, a: args[0] };
+        return { kind: 'bin', op: name as BinOp, a: args[0], b: args[1], mod };
     }
 
-    private readKeyword(): string {
-        const start = this.pos;
-        while (this.pos < this.text.length && /[a-z]/.test(this.text[this.pos])) this.pos += 1;
-        if (this.pos === start) {
-            throw new DslError('需要修饰符', start);
-        }
-        return this.text.slice(start, this.pos);
+    private atCallEnd(): boolean {
+        return this.pos >= this.text.length || this.text[this.pos] === ')';
     }
 
-    private parseNumber(): number {
-        NUMBER_RE.lastIndex = this.pos;
-        const match = NUMBER_RE.exec(this.text);
-        if (match === null) {
-            throw new DslError(`需要数字`, this.pos);
-        }
-        this.pos += match[0].length;
-        return Number(match[0]);
+    /** 未知函数整段跳过；内部括号不会被误认成外层结束。 */
+    private skipCall(): void {
+        let depth = 0;
+        do {
+            const character = this.text[this.pos++];
+            if (character === '(') depth += 1;
+            if (character === ')') depth -= 1;
+        } while (this.pos < this.text.length && depth > 0);
     }
 
-    private expect(character: string): void {
-        if (this.text[this.pos] !== character) {
-            throw new DslError(`缺少"${character}"`, this.pos);
+    /** 恢复到当前参数末尾，保留外层的右括号。 */
+    private skipArgument(): void {
+        while (this.pos < this.text.length && !/[\s)]/.test(this.text[this.pos])) {
+            if (this.text[this.pos] === '(') {
+                this.skipCall();
+                return;
+            }
+            this.pos += 1;
         }
-        this.pos += 1;
     }
 }
 
-export function parseDsl(text: string, dict: Dictionary): Node[] {
+/** 容错解析；调用方应先检查 errors，再决定是否使用部分合法节点。 */
+export function parseDslResult(text: string, dict: Dictionary): DslParseResult {
     return new Parser(text, dict).parse();
+}
+
+export function parseDsl(text: string, dict: Dictionary): Node[] {
+    const result = parseDslResult(text, dict);
+    const first = result.errors[0];
+    if (first !== undefined) throw new DslError(first.message, first.pos, first.end, result.errors);
+    return result.nodes;
 }
 
 /** 节点 -> DSL 片段。 */
@@ -231,6 +285,7 @@ export function evalNode(node: Node, dict: Dictionary): Shape {
         case 'exp':
             return exponent(evalNode(node.a, dict), node.power);
         case 'blank':
+            return [];
         case 'line':
             throw new DslError('排版标记不能直接渲染');
     }
