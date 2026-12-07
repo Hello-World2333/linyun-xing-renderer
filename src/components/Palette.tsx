@@ -19,9 +19,10 @@ const { Text } = Typography;
 
 export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
     const [query, setQuery] = useState('');
-    const [tab, setTab] = useState<'base' | 'all'>('base');
+    const [tab, setTab] = useState<'base' | 'noted' | 'all'>('base');
 
     const list = useMemo(() => {
+        if (tab === 'noted') return [];
         // 搜索遵循当前分类；基础字页仅检索基础部件。
         const source = tab === 'base' ? BASE_WORDS : WORDS;
         const searchableNotes = Object.fromEntries(WORDS.map((entry) => [entry.word, `${entry.note} ${notes[entry.word] ?? ''}`]));
@@ -32,8 +33,7 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
 
     const notedGlyphs = useMemo(() => getNotedGlyphs(notes), [notes]);
     const notedResults = useMemo(
-        // 备注字形属于“全部”，不混入基础部件搜索。
-        () => tab === 'all' ? searchNotedGlyphs(query, notedGlyphs).slice(0, 200) : [],
+        () => tab !== 'base' ? searchNotedGlyphs(query, notedGlyphs).slice(0, 200) : [],
         [query, tab, notedGlyphs],
     );
 
@@ -50,7 +50,7 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
         <div className="palette">
             <div className="panel-title">
                 <span>部件库</span>
-                <Tag color="default">{tab === 'base' ? BASE_WORDS.length : WORDS.length} 字</Tag>
+                <Tag color="default">{tab === 'base' ? BASE_WORDS.length : tab === 'noted' ? notedGlyphs.length : WORDS.length + notedGlyphs.length} 字</Tag>
             </div>
 
             <Input
@@ -65,15 +65,16 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
                 block
                 size="small"
                 value={tab}
-                onChange={(value) => setTab(value as 'base' | 'all')}
+                onChange={(value) => setTab(value as 'base' | 'noted' | 'all')}
                 options={[
                     { label: '基础字', value: 'base' },
+                    { label: '备注字形', value: 'noted' },
                     { label: '全部', value: 'all' },
                 ]}
                 style={{ marginBottom: 8 }}
             />
 
-            {recentEntries.length > 0 && query === '' ? (
+            {tab !== 'noted' && recentEntries.length > 0 && query === '' ? (
                 <div style={{ marginBottom: 8 }}>
                     <Text type="secondary" style={{ fontSize: 12 }}>
                         最近使用
@@ -107,7 +108,7 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
                 {list.length === 0 && notedResults.length === 0 ? (
                     <Empty
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description={tab === 'all' ? '换个关键字试试' : '没有匹配的基础字'}
+                        description={tab === 'noted' ? (notedGlyphs.length ? '没有匹配的备注字形' : '给自造字形添加备注后会显示在这里') : tab === 'all' ? '换个关键字试试' : '没有匹配的基础字'}
                     />
                 ) : (
                     list.map((entry) => (
