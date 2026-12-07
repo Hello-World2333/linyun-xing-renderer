@@ -12,7 +12,7 @@ function load(url) {
     return result;
 }
 const { Dictionary } = await import(load(new URL('./dictionary.ts', import.meta.url)));
-const { messageTitle, validateMessageDsl, importMessages, exportMessages, readMessages, writeMessages } = await import(load(new URL('./messages.ts', import.meta.url)));
+const { messageTitle, validateMessageDsl, importMessages, exportMessages, readMessages, writeMessages, updateMessageDraft } = await import(load(new URL('./messages.ts', import.meta.url)));
 const dictionary = new Dictionary(JSON.parse(readFileSync(new URL('../data/words.json', import.meta.url), 'utf8')));
 test('title is the first visual Xing line, including multiline expressions', () => {
     const title = messageTitle('lr(head\n think) head line() think', dictionary);
@@ -31,6 +31,22 @@ test('JSON backup round trips and imports create independent ids', () => {
     assert.throws(() => importMessages('unknown_word', dictionary));
     assert.throws(() => importMessages('{"format":"xing-messages","version":1,"messages":[{"dsl":"head"},{"dsl":"invalid"}]}', dictionary));
 });
+test('autosave keeps identity, unfinished structures and invalid source through backups', () => {
+    const rows = [[{ kind: 'bin', op: 'lr', a: { kind: 'word', word: 'head' }, b: { kind: 'empty' } }]];
+    const first = updateMessageDraft([], 'current', 'lr(head', rows, '2026-01-01');
+    assert.equal(first[0].id, 'current');
+    assert.equal(updateMessageDraft(first, 'current', 'lr(head', rows, '2026-01-02'), first);
+    const next = updateMessageDraft(first, 'current', 'lr(head think)', rows, '2026-01-02');
+    assert.equal(next.length, 1);
+    assert.equal(next[0].createdAt, '2026-01-01');
+    assert.equal(next[0].updatedAt, '2026-01-02');
+    const restored = importMessages(exportMessages(first), dictionary);
+    assert.equal(restored[0].dsl, 'lr(head');
+    assert.deepEqual(restored[0].draftRows, rows);
+    assert.notEqual(restored[0].id, 'current');
+    assert.throws(() => importMessages(JSON.stringify({ format: 'xing-messages', version: 1, messages: [{ dsl: 'head', draftRows: [[{ kind: 'bogus' }]] }] }), dictionary), /草稿/);
+});
+
 test('storage failures propagate and data survives save/load', () => {
     let raw = null;
     const storage = { getItem: () => raw, setItem: (_, value) => { raw = value; } };
