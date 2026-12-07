@@ -46,17 +46,18 @@ interface Props {
     value: string;
     onChange: (value: string, cursor: number) => void;
     onFormat: () => void;
+    onCursorChange?: (cursor: number) => void;
     error: DslError | null;
     notes: Record<string, string>;
     ref?: Ref<DslEditorHandle>;
 }
 
 /** CodeMirror keeps its own editing history; external paper edits arrive as transactions. */
-export function DslEditor({ value, onChange, onFormat, error, notes, ref }: Props) {
+export function DslEditor({ value, onChange, onFormat, onCursorChange, error, notes, ref }: Props) {
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView | null>(null);
-    const callbacks = useRef({ onChange, onFormat });
-    callbacks.current = { onChange, onFormat };
+    const callbacks = useRef({ onChange, onFormat, onCursorChange });
+    callbacks.current = { onChange, onFormat, onCursorChange };
     const noteOptions = useMemo(() => getNoteCompletions(notes).map(({ label, dsl, note }) => ({
         label, displayLabel: `${label} · 备注`, type: 'text', apply: dsl,
         detail: dsl, info: note,
@@ -104,6 +105,7 @@ export function DslEditor({ value, onChange, onFormat, error, notes, ref }: Prop
                 ]),
                 EditorView.updateListener.of((update) => {
                     if (update.docChanged && !external.current) callbacks.current.onChange(update.state.doc.toString(), update.state.selection.main.head);
+                    if (update.docChanged || update.selectionSet) callbacks.current.onCursorChange?.(update.state.selection.main.head);
                 }),
                 EditorView.contentAttributes.of({ 'aria-label': '兴语 XCL 编辑器', spellcheck: 'false' }),
                 EditorView.theme({
@@ -120,6 +122,7 @@ export function DslEditor({ value, onChange, onFormat, error, notes, ref }: Prop
             ] }),
         });
         view.current = editor;
+        callbacks.current.onCursorChange?.(editor.state.selection.main.head);
         return () => { editor.destroy(); view.current = null; };
     }, []);
     useEffect(() => {

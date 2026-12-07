@@ -1,0 +1,97 @@
+import { useLayoutEffect, useRef } from 'react';
+import { Alert } from 'antd';
+import { EyeOutlined } from '@ant-design/icons';
+import type { EditorNode } from '../xing/editor';
+import type { RenderSettings } from '../xing/renderSettings';
+import { RenderView } from './GridEditor';
+import { RenderSettingsPanel } from './RenderSettings';
+
+export interface SourcePreviewProps {
+    rows: EditorNode[][];
+    highlight: { row: number; col: number } | null;
+    renderSettings: RenderSettings;
+    onSettingsChange: (settings: RenderSettings) => void;
+    error: boolean;
+}
+
+export function SourcePreview({ rows, highlight, renderSettings, onSettingsChange, error }: SourcePreviewProps) {
+    const paperRef = useRef<HTMLDivElement>(null);
+    const highlightedRow = highlight?.row;
+    const highlightedCol = highlight?.col;
+
+    useLayoutEffect(() => {
+        const paper = paperRef.current;
+        if (!paper || highlightedRow === undefined || highlightedCol === undefined) return;
+
+        const followHighlight = () => {
+            const row = paper.querySelectorAll('.render-row').item(highlightedRow);
+            const cell = row?.children.item(highlightedCol);
+            if (!cell?.matches('.render-cell')) return;
+
+            const viewport = paper.getBoundingClientRect();
+            const target = cell.getBoundingClientRect();
+            const left = viewport.left + paper.clientLeft;
+            const top = viewport.top + paper.clientTop;
+            const right = left + paper.clientWidth;
+            const bottom = top + paper.clientHeight;
+            const margin = 16;
+
+            // Adjust this viewport only; scrollIntoView would also scroll page ancestors.
+            if (target.width + margin * 2 > paper.clientWidth || target.left < left + margin) {
+                paper.scrollLeft += target.left - left - margin;
+            } else if (target.right > right - margin) {
+                paper.scrollLeft += target.right - right + margin;
+            }
+            if (target.height + margin * 2 > paper.clientHeight || target.top < top + margin) {
+                paper.scrollTop += target.top - top - margin;
+            } else if (target.bottom > bottom - margin) {
+                paper.scrollTop += target.bottom - bottom + margin;
+            }
+        };
+
+        followHighlight();
+        const observer = new ResizeObserver(followHighlight);
+        observer.observe(paper);
+        const view = paper.querySelector('.render-view');
+        if (view) observer.observe(view);
+        return () => observer.disconnect();
+    }, [rows, highlightedRow, highlightedCol, renderSettings]);
+
+    return (
+        <section className="source-preview-panel panel" aria-label="实时预览">
+            <div className="panel-title">
+                <span><EyeOutlined aria-hidden="true" /> 实时预览</span>
+                <span className="source-preview-location" role="status">
+                    {highlight
+                        ? `已定位到第 ${highlight.row + 1} 行，第 ${highlight.col + 1} 格`
+                        : '移动源码光标可定位对应字格'}
+                </span>
+            </div>
+            <RenderSettingsPanel value={renderSettings} onChange={onSettingsChange} />
+            {error && (
+                <Alert
+                    className="source-preview-error"
+                    type="warning"
+                    showIcon
+                    title="源码存在错误，保留上次有效预览。修正后将自动更新。"
+                />
+            )}
+            <div
+                className="source-preview-paper render-paper"
+                ref={paperRef}
+                style={{ background: renderSettings.background, overflow: 'auto', overscrollBehavior: 'contain' }}
+                tabIndex={0}
+                role="region"
+                aria-label="只读渲染预览，可横向和纵向滚动"
+            >
+                <RenderView
+                    rows={rows}
+                    highlight={highlight}
+                    renderSettings={renderSettings}
+                    fg={renderSettings.stroke}
+                    bg={renderSettings.background}
+                />
+            </div>
+        </section>
+    );
+}

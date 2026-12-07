@@ -87,6 +87,7 @@ import { RenderSettingsPanel } from './components/RenderSettings';
 import { loadRenderSettings, saveRenderSettings } from './xing/renderSettings';
 import { UnitConverter } from './components/UnitConverter';
 import { DslEditor, type DslEditorHandle } from './components/DslEditor';
+import { SourcePreview } from './components/SourcePreview';
 import { dslCellAt } from './xing/dslPositions';
 import { MessageLibrary } from './components/MessageLibrary';
 import { ACTIVE_MESSAGE_KEY, readMessages, writeMessages, updateMessageDraft, type XingMessage } from './xing/messages';
@@ -259,7 +260,7 @@ export default function App() {
     });
     const [selection, setSelection] = useState<Selection | null>({ row: 0, col: 0, path: [] });
     const [mobilePanel, setMobilePanel] = useState<'editor' | 'palette' | 'dictionary'>('editor');
-    const [view, setView] = useState<'edit' | 'render'>('edit');
+    const [view, setView] = useState<'edit' | 'render' | 'source'>('edit');
     const [dsl, setDsl] = useState(() => {
         try {
             const id = window.localStorage.getItem(ACTIVE_MESSAGE_KEY);
@@ -293,6 +294,7 @@ export default function App() {
     const [canUndo, setCanUndo] = useState(false);
     const [canRedo, setCanRedo] = useState(false);
     const dslEditorRef = useRef<DslEditorHandle>(null);
+    const [sourceCursor, setSourceCursor] = useState(0);
     const [dslError, setDslError] = useState<DslError | null>(() => {
         try { parseDsl(dsl, dictionary); return null; }
         catch (error) { return error instanceof DslError ? error : new DslError(String(error)); }
@@ -526,6 +528,7 @@ export default function App() {
     // Ctrl/Cmd+Z 撤销，Ctrl/Cmd+Shift+Z 或 Ctrl+Y 重做
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
+            if (view === 'source') return;
             const target = event.target;
             if (target instanceof Element && target.closest('input, textarea, [contenteditable="true"]')) return;
             const modifier = event.ctrlKey || event.metaKey;
@@ -542,7 +545,7 @@ export default function App() {
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [undo, redo]);
+    }, [undo, redo, view]);
 
     const updateCell = useCallback(
         (row: number, col: number, update: (node: EditorNode) => EditorNode) => {
@@ -1390,17 +1393,18 @@ export default function App() {
                             <Segmented
                                 value={view}
                                 onChange={(value) => {
-                                    setView(value as 'edit' | 'render');
+                                    setView(value as 'edit' | 'render' | 'source');
                                     setMobilePanel('editor');
                                 }}
                                 options={[
                                     { label: <><FormOutlined /> 编辑</>, value: 'edit' },
                                     { label: <><FileImageOutlined /> 渲染</>, value: 'render' },
+                                    { label: <><CodeOutlined /> 源码</>, value: 'source' },
                                 ]}
                             />
-                            <Button icon={<EditOutlined />} onClick={() => setHwOpen(true)}>
+                            {view !== 'source' && <Button icon={<EditOutlined />} onClick={() => setHwOpen(true)}>
                                 手写搜索
-                            </Button>
+                            </Button>}
                             <Button icon={<FolderOpenOutlined />} onClick={() => setLibraryOpen(true)}>文章库</Button>
                             <Button icon={<CalculatorOutlined />} onClick={() => setUnitsOpen(true)}>单位 / 进制换算</Button>
                             <Tooltip title="支持哪些写法？">
@@ -1411,7 +1415,7 @@ export default function App() {
                                     XCL 说明
                                 </Button>
                             </Tooltip>
-                            <Dropdown menu={{ items: [
+                            {view !== 'source' && <Dropdown menu={{ items: [
                                 { key: 'random', icon: <ReloadOutlined />, label: '随机一字', onClick: randomWord },
                                 { type: 'divider' },
                                 { key: 'clear', icon: <ClearOutlined />, label: '清空书写板', danger: true, onClick: () => {
@@ -1422,13 +1426,13 @@ export default function App() {
                                 } },
                             ] }} trigger={['click']}>
                                 <Button icon={<MoreOutlined />} aria-label="更多工具" title="更多工具" />
-                            </Dropdown>
+                            </Dropdown>}
                         </Space>
                     </header>
 
                     {messageError && <Alert showIcon type="error" title={messageError} />}
-                    <main className="app-grid" data-mobile-panel={mobilePanel}>
-                        <section className="col col-left">
+                    <main className={`app-grid${view === 'source' ? ' source-workspace' : ''}`} data-mobile-panel={mobilePanel}>
+                        {view !== 'source' && <section className="col col-left">
                             <Palette
                                 onUseGlyph={useGlyph}
                                 recent={recent}
@@ -1436,9 +1440,9 @@ export default function App() {
                                 onSelect={setDrawerWord}
                                 onUse={(word) => { useWord(word); setMobilePanel('editor'); }}
                             />
-                        </section>
+                        </section>}
 
-                        <section className="col col-center">
+                        <section className={`col col-center${view === 'source' ? ' source-columns' : ''}`}>
                             {view === 'edit' ? (
                                 <div className="panel">
                                     <div className="panel-title">
@@ -1604,7 +1608,7 @@ export default function App() {
                                         </div>
                                     ) : null}
                                 </div>
-                            ) : (
+                            ) : view === 'render' ? (
                                 <div className="panel">
                                     <div className="panel-title">
                                         <span className="panel-heading"><FileImageOutlined /> 渲染</span>
@@ -1661,9 +1665,9 @@ export default function App() {
                                         />
                                     </div>
                                 </div>
-                            )}
+                            ) : null}
 
-                            <div className="panel">
+                            {view !== 'source' && <div className="panel">
                                 <div className="panel-title">
                                     <span>
                                         <ScissorOutlined /> 剪切板
@@ -1787,11 +1791,11 @@ export default function App() {
                                 >
                                     <DeleteOutlined /> 拖到此处删除
                                 </div>
-                            </div>
+                            </div>}
 
-                            <div className="panel">
+                            <div className={`panel${view === 'source' ? ' source-editor-panel' : ''}`}>
                                 <div className="panel-title">
-                                    <span className="panel-heading"><CodeOutlined /> XCL <Tooltip title="Xing Composition Language · Ctrl+Enter 插入 line() 并换行"><QuestionCircleOutlined /></Tooltip></span>
+                                    <span className="panel-heading"><CodeOutlined /> {view === 'source' ? '源码 · XCL' : 'XCL'} <Tooltip title="Xing Composition Language · Ctrl+Enter 插入 line() 并换行"><QuestionCircleOutlined /></Tooltip></span>
                                     <Space wrap>
                                         <Button size="small" icon={<CodeOutlined />} onClick={formatDsl} title="Shift+Alt+F">格式化</Button>
                                         <Button size="small" icon={<ShareAltOutlined />} onClick={() => void copyDsl(true)}>防剧透复制</Button>
@@ -1805,7 +1809,7 @@ export default function App() {
                                 </div>
                                 {copyStatus !== null ? <Alert closable onClose={() => setCopyStatus(null)} title={copyStatus} style={{ marginBottom: 8 }} /> : null}
                                 <DslEditor ref={dslEditorRef} value={dsl} onChange={handleDslChange}
-                                    onFormat={formatDsl} error={dslError} notes={notes} />
+                                    onFormat={formatDsl} onCursorChange={setSourceCursor} error={dslError} notes={notes} />
                                 <div className="dsl-problems" aria-label="XCL 问题面板">
                                     <div className="dsl-problems-title">问题 · {dslErrors.length}</div>
                                     {dslErrors.length === 0 ? (
@@ -1819,9 +1823,14 @@ export default function App() {
                                     ))}
                                 </div>
                             </div>
+                            {view === 'source' && <SourcePreview rows={rows}
+                                highlight={dslError ? null : dslCellAt(dsl, sourceCursor)}
+                                renderSettings={renderSettings} onSettingsChange={setRenderSettings}
+                                error={dslError !== null} />}
+                            {view === 'source' && renderSaveError && <Alert type="warning" title="浏览器无法保存渲染参数，当前设置仅在本次页面中有效。" />}
                         </section>
 
-                        <section className="col col-right">
+                        {view !== 'source' && <section className="col col-right">
                             <DictionaryPanel
                                 onUseGlyph={useGlyph}
                                 match={match}
@@ -1850,10 +1859,10 @@ export default function App() {
                                     索引建立中 {Math.round(progress * 100)}%
                                 </Text>
                             ) : null}
-                        </section>
+                        </section>}
                     </main>
 
-                    <nav className="mobile-nav" aria-label="工作区切换">
+                    {view !== 'source' && <nav className="mobile-nav" aria-label="工作区切换">
                         {([
                             ['editor', '书写板'],
                             ['palette', '部件库'],
@@ -1862,7 +1871,7 @@ export default function App() {
                             <button key={key} type="button" aria-pressed={mobilePanel === key}
                                 onClick={() => setMobilePanel(key)}>{key === 'editor' ? <FormOutlined /> : key === 'palette' ? <AppstoreOutlined /> : <BookOutlined />} {label}</button>
                         ))}
-                    </nav>
+                    </nav>}
                     <WordDrawer
                         word={drawerWord}
                         onClose={() => setDrawerWord(null)}
