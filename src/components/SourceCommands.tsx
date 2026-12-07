@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { Empty, Input, Modal } from 'antd';
+import { Empty, Input, Modal, Tag } from 'antd';
 import type { InputRef } from 'antd';
 import { WORDS } from '../data';
 import { getNotedGlyphs, searchGlyphs } from '../xing/notedGlyphs';
@@ -110,7 +110,8 @@ export function SourceCommands({ open, mode, commands, notes, onInsert, onInspec
     return (
         <Modal
             open={open}
-            title={mode === 'commands' ? '命令面板' : '搜索字词'}
+            title={mode === 'commands' ? '命令面板' : '搜索字词与备注字形'}
+            width={680}
             footer={null}
             keyboard={false}
             focusable={{ focusTriggerAfterClose: false }}
@@ -135,6 +136,7 @@ export function SourceCommands({ open, mode, commands, notes, onInsert, onInspec
                     ref={inputRef}
                     value={query}
                     allowClear
+                    size="large"
                     placeholder={mode === 'commands' ? '搜索命令或快捷键…' : '搜索中文、英文或备注…'}
                     aria-label={mode === 'commands' ? '搜索命令' : '搜索字词和备注'}
                     role="combobox"
@@ -181,12 +183,14 @@ export function SourceCommands({ open, mode, commands, notes, onInsert, onInspec
                                     activate(index, mode === 'words' && event.shiftKey);
                                 }}
                             >
-                                {hit?.kind === 'word' ? <WordGlyph word={hit.entry.word} size={32} /> : null}
-                                {hit?.kind === 'noted' ? <Glyph shape={hit.glyph.shape} size={32} /> : null}
-                                <span>
-                                    <span>{label}</span>
-                                    {detail ? <span className="source-command-shortcut">{detail}</span> : null}
-                                    {note ? <span className="source-command-shortcut">{note}</span> : null}
+                                {hit && <span className="source-command-glyph" aria-hidden="true">
+                                    {hit.kind === 'word' ? <WordGlyph word={hit.entry.word} size={40} /> : <Glyph shape={hit.glyph.shape} size={40} />}
+                                </span>}
+                                <span className="source-command-text">
+                                    <span className="source-command-label">{hit?.kind === 'noted' && <Tag color="gold">备注字形</Tag>}{label}</span>
+                                    {detail ? <span className="source-command-detail">{detail}</span> : null}
+                                    {note ? <span className="source-command-note">备注：{note}</span> : null}
+                                    {hit && <span className="source-command-tags"><Tag color="gold">{hit.kind === 'word' && hit.entry.type ? hit.entry.type : '词性未标注'}</Tag></span>}
                                 </span>
                                 {command?.shortcut ? <span className="source-command-shortcut">{command.shortcut}</span> : null}
                             </button>
@@ -195,6 +199,7 @@ export function SourceCommands({ open, mode, commands, notes, onInsert, onInspec
                 </div>
                 {count === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配结果，换个关键词试试" /> : null}
                 <div id={hintId} className="source-command-hint">
+                    {mode === 'words' && <div>搜索范围：全部词典、本地备注及备注字形；备注字形将插入完整源码。</div>}
                     ↑ ↓ 选择 · Enter {mode === 'commands' ? '执行' : '插入'}
                     {mode === 'words' ? ' · Shift+Enter 查看词条详情' : ''} · Esc 关闭
                 </div>

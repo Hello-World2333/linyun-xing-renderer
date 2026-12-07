@@ -4,7 +4,8 @@ import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightSpecialC
 import { bracketMatching, indentOnInput, StreamLanguage, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { defaultKeymap, history, historyKeymap, indentWithTab, toggleTabFocusMode } from '@codemirror/commands';
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
-import { search, searchKeymap, openSearchPanel, gotoLine, findNext, findPrevious } from '@codemirror/search';
+import { search, selectNextOccurrence } from '@codemirror/search';
+import { EditorTools, type EditorToolsHandle } from './EditorTools';
 import { setDiagnostics } from '@codemirror/lint';
 import { tags } from '@lezer/highlight';
 import { dictionary, WORDS } from '../data';
@@ -66,6 +67,7 @@ interface Props {
 export function DslEditor({ value, onChange, onFormat, onCursorChange, error, notes, ref }: Props) {
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView | null>(null);
+    const tools = useRef<EditorToolsHandle>(null);
     const callbacks = useRef({ onChange, onFormat, onCursorChange });
     callbacks.current = { onChange, onFormat, onCursorChange };
     const noteOptions = useMemo(() => getNoteCompletions(notes).map(({ label, dsl, note }) => ({
@@ -78,8 +80,8 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
     useImperativeHandle(ref, () => ({
         focus() { view.current?.focus(); },
         toggleTabFocus() { if (view.current) { view.current.focus(); toggleTabFocusMode(view.current); } },
-        search() { if (view.current) openSearchPanel(view.current); },
-        gotoLine() { if (view.current) gotoLine(view.current); },
+        search() { tools.current?.search(); },
+        gotoLine() { tools.current?.gotoLine(); },
         complete() { if (view.current) { view.current.focus(); startCompletion(view.current); } },
         focusAt(pos, end = pos) {
             const editor = view.current;
@@ -107,7 +109,12 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
             state: EditorState.create({ doc: value, extensions: [
                 lineNumbers(), highlightActiveLine(), highlightSpecialChars(), drawSelection(),
                 history(), indentOnInput(), bracketMatching(), closeBrackets(),
-                search({ top: true }),
+                search({ top: true, literal: true, createPanel: () => {
+                    // Keep CM's search state/highlighter active. React owns the visible tools.
+                    const dom = document.createElement('div');
+                    dom.hidden = true;
+                    return { dom, top: true };
+                } }),
                 EditorState.phrases.of({
                     'Find': '查找', 'Replace': '替换', 'next': '下一个', 'previous': '上一个',
                     'all': '全选匹配', 'match case': '区分大小写', 'by word': '全字匹配',
@@ -133,10 +140,14 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
                     { key: 'Shift-Alt-f', run: () => { callbacks.current.onFormat(); return true; } },
                     // Fall through to indentation only when no completion can be accepted.
                     { key: 'Tab', run: acceptCompletion },
-                    { key: 'Mod-g', run: gotoLine },
-                    { key: 'Mod-h', run: openSearchPanel },
-                    { key: 'F3', run: findNext, shift: findPrevious },
-                    ...completionKeymap, ...searchKeymap, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab,
+                    { key: 'Mod-f', run: () => tools.current?.search() ?? false },
+                    { key: 'Mod-h', run: () => tools.current?.search(true) ?? false },
+                    { key: 'Mod-g', run: () => tools.current?.gotoLine() ?? false },
+                    { key: 'Mod-Alt-g', run: () => tools.current?.gotoLine() ?? false },
+                    { key: 'F3', run: () => tools.current?.find() ?? false, shift: () => tools.current?.find(true) ?? false },
+                    { key: 'Escape', run: () => tools.current?.close() ?? false },
+                    { key: 'Mod-d', run: selectNextOccurrence },
+                    ...completionKeymap, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab,
                 ]),
                 EditorView.updateListener.of((update) => {
                     if (update.docChanged && !external.current) callbacks.current.onChange(update.state.doc.toString(), update.state.selection.main.head);
@@ -183,8 +194,11 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
             severity: 'error', message: item.message,
         }))));
     }, [error, value]);
-    return <div className="dsl-input" ref={host} onKeyDown={(event) => {
+    return <div className="dsl-editor" onKeyDown={(event) => {
         // Keep CodeMirror's undo and input keys out of the paper's global shortcuts.
         if ((event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase())) event.stopPropagation();
-    }} />;
+    }}>
+        <EditorTools ref={tools} editor={view} />
+        <div className="dsl-input" ref={host} />
+    </div>;
 }
