@@ -3,7 +3,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars, drawSelection } from '@codemirror/view';
 import { bracketMatching, indentOnInput, StreamLanguage, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { setDiagnostics } from '@codemirror/lint';
 import { tags } from '@lezer/highlight';
 import { dictionary, WORDS } from '../data';
@@ -74,7 +74,7 @@ export function DslEditor({ value, onChange, onFormat, error, ref }: Props) {
                 lineNumbers(), highlightActiveLine(), highlightSpecialChars(), drawSelection(),
                 history(), indentOnInput(), bracketMatching(), closeBrackets(),
                 language, syntaxHighlighting(colors), EditorView.lineWrapping,
-                autocompletion({ override: [(context) => {
+                autocompletion({ interactionDelay: 0, override: [(context) => {
                     const match = context.matchBefore(/[A-Za-z0-9_.]*/);
                     if (!match || (!context.explicit && match.from === match.to)) return null;
                     return { from: match.from, options: [
@@ -85,6 +85,8 @@ export function DslEditor({ value, onChange, onFormat, error, ref }: Props) {
                 }] }),
                 keymap.of([
                     { key: 'Shift-Alt-f', run: () => { callbacks.current.onFormat(); return true; } },
+                    // Fall through to indentation only when no completion can be accepted.
+                    { key: 'Tab', run: acceptCompletion },
                     ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab,
                 ]),
                 EditorView.updateListener.of((update) => {
