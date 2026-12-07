@@ -7,6 +7,8 @@ import {
     Input,
     InputNumber,
     Dropdown,
+    Drawer,
+    Tabs,
     Modal,
     Popconfirm,
     Segmented,
@@ -88,7 +90,7 @@ import { loadRenderSettings, saveRenderSettings } from './xing/renderSettings';
 import { UnitConverter } from './components/UnitConverter';
 import { DslEditor, type DslEditorHandle } from './components/DslEditor';
 import { SourcePreview } from './components/SourcePreview';
-import { dslCellAt } from './xing/dslPositions';
+import { dslCellAt, dslCellSpans } from './xing/dslPositions';
 import { MessageLibrary } from './components/MessageLibrary';
 import { ACTIVE_MESSAGE_KEY, readMessages, writeMessages, updateMessageDraft, type XingMessage } from './xing/messages';
 import { moveCellBatch, takeCellBatch, resolveCellBatch, type CellAddress, type CellBatch } from './components/multiselect';
@@ -295,6 +297,7 @@ export default function App() {
     const [canRedo, setCanRedo] = useState(false);
     const dslEditorRef = useRef<DslEditorHandle>(null);
     const [sourceCursor, setSourceCursor] = useState(0);
+    const [sourceSidebarOpen, setSourceSidebarOpen] = useState(false);
     const [dslError, setDslError] = useState<DslError | null>(() => {
         try { parseDsl(dsl, dictionary); return null; }
         catch (error) { return error instanceof DslError ? error : new DslError(String(error)); }
@@ -1165,6 +1168,11 @@ export default function App() {
 
     const useWord = useCallback(
         (word: string) => {
+            if (view === 'source') {
+                dslEditorRef.current?.insertText(word);
+                remember(word);
+                return;
+            }
             if (selection !== null) {
                 updateCell(selection.row, selection.col, (cell) =>
                     updateAt(cell, selection.path, () => ({ kind: 'word', word })),
@@ -1174,10 +1182,11 @@ export default function App() {
             }
             remember(word);
         },
-        [selection, updateCell, rows.length, remember],
+        [selection, updateCell, rows.length, remember, view],
     );
 
     const useGlyph = useCallback((text: string) => {
+        if (view === 'source') { dslEditorRef.current?.insertText(text); return; }
         try {
             const nodes = parseDsl(text, dictionary);
             if (nodes.length !== 1 || nodes[0].kind === 'blank' || nodes[0].kind === 'line') return;
@@ -1186,17 +1195,21 @@ export default function App() {
             else if (rows[0]?.[0]) updateCell(0, 0, () => cell);
             setMobilePanel('editor');
         } catch { /* Invalid imported notes are not usable. */ }
-    }, [selection, rows, updateCell]);
+    }, [selection, rows, updateCell, view]);
 
     const expandWord = useCallback(
         (word: string) => {
+            if (view === 'source') {
+                dslEditorRef.current?.insertText(nodeToDsl(nodeFromWord(word, dictionary)));
+                return;
+            }
             const cell = fromNode(nodeFromWord(word, dictionary));
             if (selection !== null) {
                 updateCell(selection.row, selection.col, () => cell);
             }
             remember(word);
         },
-        [selection, updateCell, remember],
+        [selection, updateCell, remember, view],
     );
 
     const randomWord = useCallback(() => {
@@ -1363,6 +1376,30 @@ export default function App() {
     const rowsCount = rows.length;
     const cellsCount = rows.reduce((sum, row) => sum + row.length, 0);
 
+    const palettePanel = (
+        <Palette onUseGlyph={useGlyph} recent={recent} notes={notes}
+            onSelect={setDrawerWord}
+            onUse={(word) => { useWord(word); setMobilePanel('editor'); }} />
+    );
+    const dictionaryPanel = (
+        <>
+            <DictionaryPanel onUseGlyph={useGlyph} match={match}
+                selectedNode={selectedNode} selectedShape={selectedShape}
+                ready={index !== null} notes={notes} noteKey={selectedNoteKey}
+                onSaveNote={saveNote} onExportNotes={exportNotes} onImportNotes={importNotes}
+                selected={selection === null ? '未选中' : `第 ${selection.row + 1} 行 ${selection.col + 1} 列`}
+                onOpen={setDrawerWord}
+                onUse={(word) => {
+                    useWord(word);
+                    setMobilePanel('editor');
+                    setDrawerWord(null);
+                }} />
+            {index === null && <Text type="secondary" style={{ fontSize: 12 }}>
+                索引建立中 {Math.round(progress * 100)}%
+            </Text>}
+        </>
+    );
+
     return (
         <ConfigProvider
             theme={{
@@ -1398,13 +1435,14 @@ export default function App() {
                                 }}
                                 options={[
                                     { label: <><FormOutlined /> 编辑</>, value: 'edit' },
-                                    { label: <><FileImageOutlined /> 渲染</>, value: 'render' },
                                     { label: <><CodeOutlined /> 源码</>, value: 'source' },
+                                    { label: <><FileImageOutlined /> 渲染</>, value: 'render' },
                                 ]}
                             />
-                            {view !== 'source' && <Button icon={<EditOutlined />} onClick={() => setHwOpen(true)}>
+                            {view === 'source' && <Button icon={<BookOutlined />} onClick={() => setSourceSidebarOpen(true)}>查字 / 字典</Button>}
+                            <Button icon={<EditOutlined />} onClick={() => setHwOpen(true)}>
                                 手写搜索
-                            </Button>}
+                            </Button>
                             <Button icon={<FolderOpenOutlined />} onClick={() => setLibraryOpen(true)}>文章库</Button>
                             <Button icon={<CalculatorOutlined />} onClick={() => setUnitsOpen(true)}>单位 / 进制换算</Button>
                             <Tooltip title="支持哪些写法？">
@@ -1433,13 +1471,7 @@ export default function App() {
                     {messageError && <Alert showIcon type="error" title={messageError} />}
                     <main className={`app-grid${view === 'source' ? ' source-workspace' : ''}`} data-mobile-panel={mobilePanel}>
                         {view !== 'source' && <section className="col col-left">
-                            <Palette
-                                onUseGlyph={useGlyph}
-                                recent={recent}
-                                notes={notes}
-                                onSelect={setDrawerWord}
-                                onUse={(word) => { useWord(word); setMobilePanel('editor'); }}
-                            />
+                            {palettePanel}
                         </section>}
 
                         <section className={`col col-center${view === 'source' ? ' source-columns' : ''}`}>
@@ -1809,7 +1841,13 @@ export default function App() {
                                 </div>
                                 {copyStatus !== null ? <Alert closable onClose={() => setCopyStatus(null)} title={copyStatus} style={{ marginBottom: 8 }} /> : null}
                                 <DslEditor ref={dslEditorRef} value={dsl} onChange={handleDslChange}
-                                    onFormat={formatDsl} onCursorChange={setSourceCursor} error={dslError} notes={notes} />
+                                    onFormat={formatDsl} onCursorChange={(cursor, text) => {
+                                        setSourceCursor(cursor);
+                                        if (view === 'source' && !dslError && text === dsl) {
+                                            const at = dslCellAt(text, cursor);
+                                            if (at) setSelection({ ...at, path: [] });
+                                        }
+                                    }} error={dslError} notes={notes} />
                                 <div className="dsl-problems" aria-label="XCL 问题面板">
                                     <div className="dsl-problems-title">问题 · {dslErrors.length}</div>
                                     {dslErrors.length === 0 ? (
@@ -1826,39 +1864,18 @@ export default function App() {
                             {view === 'source' && <SourcePreview rows={rows}
                                 highlight={dslError ? null : dslCellAt(dsl, sourceCursor)}
                                 renderSettings={renderSettings} onSettingsChange={setRenderSettings}
-                                error={dslError !== null} />}
+                                error={dslError !== null} onPick={(row, col) => {
+                                    const span = dslCellSpans(dsl).find(item => item.row === row && item.col === col);
+                                    if (span) {
+                                        setSelection({ row, col, path: [] });
+                                        dslEditorRef.current?.focusAt(span.from);
+                                    }
+                                }} />}
                             {view === 'source' && renderSaveError && <Alert type="warning" title="浏览器无法保存渲染参数，当前设置仅在本次页面中有效。" />}
                         </section>
 
                         {view !== 'source' && <section className="col col-right">
-                            <DictionaryPanel
-                                onUseGlyph={useGlyph}
-                                match={match}
-                                selectedNode={selectedNode}
-                                selectedShape={selectedShape}
-                                ready={index !== null}
-                                notes={notes}
-                                noteKey={selectedNoteKey}
-                                onSaveNote={saveNote}
-                                onExportNotes={exportNotes}
-                                onImportNotes={importNotes}
-                                selected={
-                                    selection === null
-                                        ? '未选中'
-                                        : `第 ${selection.row + 1} 行 ${selection.col + 1} 列`
-                                }
-                                onOpen={setDrawerWord}
-                                onUse={(word) => {
-                                    useWord(word);
-                                    setMobilePanel('editor');
-                                    setDrawerWord(null);
-                                }}
-                            />
-                            {index === null ? (
-                                <Text type="secondary" style={{ fontSize: 12 }}>
-                                    索引建立中 {Math.round(progress * 100)}%
-                                </Text>
-                            ) : null}
+                            {dictionaryPanel}
                         </section>}
                     </main>
 
@@ -1872,6 +1889,15 @@ export default function App() {
                                 onClick={() => setMobilePanel(key)}>{key === 'editor' ? <FormOutlined /> : key === 'palette' ? <AppstoreOutlined /> : <BookOutlined />} {label}</button>
                         ))}
                     </nav>}
+                    <Drawer title="查字 / 字典" open={view === 'source' && sourceSidebarOpen}
+                        onClose={() => setSourceSidebarOpen(false)} size={440} mask={false} destroyOnHidden={false}>
+                        <div className="source-lookup" onDragStartCapture={event => event.preventDefault()}>
+                            <Tabs items={[
+                                { key: 'palette', label: '查字 / 部件库', children: palettePanel },
+                                { key: 'dictionary', label: '字典 / 备注', children: dictionaryPanel },
+                            ]} />
+                        </div>
+                    </Drawer>
                     <WordDrawer
                         word={drawerWord}
                         onClose={() => setDrawerWord(null)}

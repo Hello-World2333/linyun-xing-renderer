@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Alert } from 'antd';
 import { EyeOutlined } from '@ant-design/icons';
 import type { EditorNode } from '../xing/editor';
 import type { RenderSettings } from '../xing/renderSettings';
@@ -12,9 +11,10 @@ export interface SourcePreviewProps {
     renderSettings: RenderSettings;
     onSettingsChange: (settings: RenderSettings) => void;
     error: boolean;
+    onPick: (row: number, col: number) => void;
 }
 
-export function SourcePreview({ rows, highlight, renderSettings, onSettingsChange, error }: SourcePreviewProps) {
+export function SourcePreview({ rows, highlight, renderSettings, onSettingsChange, error, onPick }: SourcePreviewProps) {
     const paperRef = useRef<HTMLDivElement>(null);
     const highlightedRow = highlight?.row;
     const highlightedCol = highlight?.col;
@@ -68,14 +68,10 @@ export function SourcePreview({ rows, highlight, renderSettings, onSettingsChang
                 </span>
             </div>
             <RenderSettingsPanel value={renderSettings} onChange={onSettingsChange} />
-            {error && (
-                <Alert
-                    className="source-preview-error"
-                    type="warning"
-                    showIcon
-                    title="源码存在错误，保留上次有效预览。修正后将自动更新。"
-                />
-            )}
+            <div className={`source-preview-status${error ? ' source-preview-error' : ''}`} role="status"
+                title={error ? '源码存在错误，保留上次有效预览。修正后将自动更新。' : '预览实时更新；点击字格可定位源码。'}>
+                {error ? '源码存在错误，保留上次有效预览。修正后将自动更新。' : '预览实时更新；点击字格可定位源码。'}
+            </div>
             <div
                 className="source-preview-paper render-paper"
                 ref={paperRef}
@@ -87,6 +83,7 @@ export function SourcePreview({ rows, highlight, renderSettings, onSettingsChang
                 <RenderView
                     rows={rows}
                     highlight={highlight}
+                    onPick={onPick}
                     renderSettings={renderSettings}
                     fg={renderSettings.stroke}
                     bg={renderSettings.background}

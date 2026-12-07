@@ -41,12 +41,12 @@ const colors = HighlightStyle.define([
     { tag: tags.invalid, color: '#ff9393' },
 ]);
 
-export interface DslEditorHandle { focusAt: (pos: number, end?: number) => void; format: () => void }
+export interface DslEditorHandle { focusAt: (pos: number, end?: number) => void; format: () => void; insertText: (text: string) => void }
 interface Props {
     value: string;
     onChange: (value: string, cursor: number) => void;
     onFormat: () => void;
-    onCursorChange?: (cursor: number) => void;
+    onCursorChange?: (cursor: number, text: string) => void;
     error: DslError | null;
     notes: Record<string, string>;
     ref?: Ref<DslEditorHandle>;
@@ -71,6 +71,16 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
             if (!editor) return;
             const at = Math.max(0, Math.min(pos, editor.state.doc.length));
             editor.dispatch({ selection: { anchor: at, head: Math.max(at, Math.min(end, editor.state.doc.length)) }, effects: EditorView.scrollIntoView(at) });
+            editor.focus();
+        },
+        insertText(text) {
+            const editor = view.current;
+            if (!editor) return;
+            const { from, to } = editor.state.selection.main;
+            const before = editor.state.doc.sliceString(Math.max(0, from - 1), from);
+            const after = editor.state.doc.sliceString(to, to + 1);
+            const insert = `${before && /[\w.)]/.test(before) ? ' ' : ''}${text}${after && /[\w.(]/.test(after) ? ' ' : ''}`;
+            editor.dispatch(editor.state.replaceSelection(insert), { scrollIntoView: true, userEvent: 'input' });
             editor.focus();
         },
         format() { callbacks.current.onFormat(); },
@@ -105,7 +115,7 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
                 ]),
                 EditorView.updateListener.of((update) => {
                     if (update.docChanged && !external.current) callbacks.current.onChange(update.state.doc.toString(), update.state.selection.main.head);
-                    if (update.docChanged || update.selectionSet) callbacks.current.onCursorChange?.(update.state.selection.main.head);
+                    if (update.docChanged || update.selectionSet) callbacks.current.onCursorChange?.(update.state.selection.main.head, update.state.doc.toString());
                 }),
                 EditorView.contentAttributes.of({ 'aria-label': '兴语 XCL 编辑器', spellcheck: 'false' }),
                 EditorView.theme({
@@ -122,7 +132,7 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
             ] }),
         });
         view.current = editor;
-        callbacks.current.onCursorChange?.(editor.state.selection.main.head);
+        callbacks.current.onCursorChange?.(editor.state.selection.main.head, editor.state.doc.toString());
         return () => { editor.destroy(); view.current = null; };
     }, []);
     useEffect(() => {
