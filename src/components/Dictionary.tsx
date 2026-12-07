@@ -13,7 +13,7 @@ import {
     Tag,
     Typography,
 } from 'antd';
-import { EditOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, BookOutlined, CodeOutlined, DownloadOutlined, EditOutlined, InfoCircleOutlined, PlusOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
 import { dictionary, WORDS } from '../data';
 import type { Node } from '../xing/dsl';
 import type { Shape } from '../xing/geometry';
@@ -72,6 +72,9 @@ function EntryCard({
                 size="small"
                 type="link"
                 className="entry-card-use"
+                icon={<PlusOutlined aria-hidden="true" />}
+                aria-label={`使用${entry.zh}`}
+                title={`使用${entry.zh}`}
                 onClick={(event) => {
                     event.stopPropagation();
                     onUse(entry.word);
@@ -142,7 +145,7 @@ export function DictionaryPanel({
         <div className="dict-panel">
             <div className="panel-title">
                 <span>
-                    字典
+                    <BookOutlined aria-hidden="true" /> 字典
                     <Text type="secondary" style={{ fontSize: 12 }}>
                         {' '}
                         · {selected}
@@ -172,10 +175,10 @@ export function DictionaryPanel({
                                     <div className="exact-note">✎ {notes[exact.word]}</div>
                                 ) : null}
                                 <Space size={6}>
-                                    <Button size="small" type="primary" onClick={() => onUse(exact.word)}>
+                                    <Button size="small" type="primary" icon={<PlusOutlined aria-hidden="true" />} title="写到选中格" onClick={() => onUse(exact.word)}>
                                         使用
                                     </Button>
-                                    <Button size="small" onClick={() => onOpen(exact.word)}>
+                                    <Button size="small" icon={<InfoCircleOutlined aria-hidden="true" />} onClick={() => onOpen(exact.word)}>
                                         查看词条
                                     </Button>
                                 </Space>
@@ -217,12 +220,15 @@ export function DictionaryPanel({
                         <EditOutlined /> 本地备注{noteKey === null ? '' : ` · ${noteKey}`}
                     </Text>
                     <Space size={4}>
-                        <Button size="small" type="text" onClick={onExportNotes}>
+                        <Button size="small" type="text" icon={<DownloadOutlined aria-hidden="true" />} aria-label="导出本地备注" title="导出本地备注" onClick={onExportNotes}>
                             导出
                         </Button>
                         <Button
                             size="small"
                             type="text"
+                            icon={<UploadOutlined aria-hidden="true" />}
+                            aria-label="导入本地备注"
+                            title="导入本地备注"
                             onClick={() => importRef.current?.click()}
                         >
                             导入
@@ -241,6 +247,7 @@ export function DictionaryPanel({
                     </Space>
                 </div>
                 <Input.TextArea
+                    aria-label="本地备注"
                     value={noteDraft}
                     onChange={(event) => setNoteDraft(event.target.value)}
                     onBlur={() => {
@@ -259,6 +266,8 @@ export function DictionaryPanel({
 
             <Input
                 allowClear
+                prefix={<SearchOutlined aria-hidden="true" />}
+                aria-label="搜索字典和备注字形"
                 placeholder="在字典中搜索……"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -378,10 +387,10 @@ export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerPro
                     </div>
 
                     <Space wrap className="word-drawer-actions">
-                        <Button type="primary" onClick={() => onUse(entry.word)}>
+                        <Button type="primary" icon={<PlusOutlined aria-hidden="true" />} onClick={() => onUse(entry.word)}>
                             写到选中格
                         </Button>
-                        <Button onClick={() => onExpand(entry.word)}>展开成构件</Button>
+                        <Button icon={<ApartmentOutlined aria-hidden="true" />} onClick={() => onExpand(entry.word)}>展开成构件</Button>
                     </Space>
                 </Space>
             )}
@@ -412,10 +421,10 @@ const SYNTAX_ROWS = [
     ['空格 = 分隔参数', 'lr(a b) 是两个参数；lr(a,b) 会报错——逗号不被接受。'],
     ['词 = 数据', '数据是字典里的词（1、love、head、hand……），直接写名字就是它本身。'],
     ['函数 = 结构', '函数名后面跟括号，括号里放参数；参数也可以是函数，所以能无限嵌套。'],
-    ['每格一个表达式', '书写板上一格 = 一个完整的字。格与格在 DSL 里用空格隔开。'],
+    ['每格一个表达式', '书写板上一格 = 一个完整的字。格与格在 XCL 里用空格隔开。'],
     ['| = 空格子', '这一格还空着。空格子是合法的，会被保存下来。'],
     ['line() = 换行', '把句子分成多行，渲染时自动留出行距。'],
-    ['缩进 / 换行', 'DSL 内部可以随意换行缩进，不影响结果（只有 | 和 line() 有排版含义）。'],
+    ['缩进 / 换行', 'XCL 内部可以随意换行缩进，不影响结果（只有 | 和 line() 有排版含义）。'],
     ['指数写法', 'exp(a +3)：+3 表示 a 上方加三条横线；-1 表示下方一条。'],
 ];
 
@@ -427,12 +436,12 @@ export function HelpModal({ open, onClose }: { open: boolean; onClose: () => voi
             footer={null}
             width="min(860px, calc(100vw - 24px))"
             className="dsl-help-modal"
-            title="兴语 DSL 说明"
+            title={<span className="ui-label"><CodeOutlined aria-hidden="true" />兴语 XCL 说明</span>}
             styles={{ body: { maxHeight: '72dvh', overflowY: 'auto', overflowWrap: 'anywhere' } }}
         >
             <Paragraph>
                 兴语是「部件 + 结构」拼出来的：字典里每个词都有自己的字形，词与词按关系组合成新字。
-                DSL 用一套前缀写法描述这种组合，本项目的渲染器和编辑器用的是同一套语法。
+                XCL（Xing Composition Language）用一套前缀写法描述这种组合，本项目的渲染器和编辑器用的是同一套语法。
             </Paragraph>
 
             <Title level={5}>1. 基本语法</Title>

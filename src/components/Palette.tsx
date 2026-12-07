@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Button, Empty, Input, Segmented, Tag, Typography } from 'antd';
+import { AppstoreOutlined, ClockCircleOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { BASE_WORDS, WORDS, dictionary } from '../data';
 import { searchWords } from '../xing/search';
 import type { WordEntry } from '../xing/dictionary';
@@ -49,12 +50,14 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
     return (
         <div className="palette">
             <div className="panel-title">
-                <span>部件库</span>
+                <span className="ui-label"><AppstoreOutlined aria-hidden="true" />部件库</span>
                 <Tag color="default">{tab === 'base' ? BASE_WORDS.length : tab === 'noted' ? notedGlyphs.length : WORDS.length + notedGlyphs.length} 字</Tag>
             </div>
 
             <Input
                 allowClear
+                prefix={<SearchOutlined aria-hidden="true" />}
+                aria-label="搜索部件库"
                 placeholder="搜索文字..."
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -77,7 +80,7 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
             {tab !== 'noted' && recentEntries.length > 0 && query === '' ? (
                 <div style={{ marginBottom: 8 }}>
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                        最近使用
+                        <ClockCircleOutlined aria-hidden="true" /> 最近使用
                     </Text>
                     <div className="recent-row">
                         {recentEntries.map((entry) => (
@@ -93,11 +96,11 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
                                 </button>
                                 <Button
                                     className="recent-use"
+                                    icon={<PlusOutlined aria-hidden="true" />}
+                                    title={`使用${entry.zh}`}
                                     aria-label={`使用${entry.zh}`}
                                     onClick={() => onUse(entry.word)}
-                                >
-                                    使用
-                                </Button>
+                                />
                             </div>
                         ))}
                     </div>
@@ -133,6 +136,8 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
                             </div>
                             <Button
                                 className="palette-row-use"
+                                icon={<PlusOutlined aria-hidden="true" />}
+                                title={`使用${entry.zh}`}
                                 aria-label={`使用${entry.zh}`}
                                 draggable={false}
                                 style={{ marginLeft: 'auto', flexShrink: 0, minHeight: 40 }}

@@ -1500,3 +1500,39 @@ button:focus-visible,
         transition: none !important;
     }
 }
+
+
+/* 组件标题与操作中的图标和文字保持紧凑对齐。 */
+.ui-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.noted-glyph-tag.ant-tag {
+    align-self: flex-start;
+    flex: none;
+    width: max-content;
+    max-width: 100%;
+    margin-inline-end: 0;
+    white-space: nowrap;
+}
+
+.note-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.note-head > .ant-typography {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.entry-card-note,
+.exact-note {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}

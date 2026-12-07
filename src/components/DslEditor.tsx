@@ -92,7 +92,7 @@ export function DslEditor({ value, onChange, onFormat, error, ref }: Props) {
                 EditorView.updateListener.of((update) => {
                     if (update.docChanged && !external.current) callbacks.current.onChange(update.state.doc.toString(), update.state.selection.main.head);
                 }),
-                EditorView.contentAttributes.of({ 'aria-label': '兴语 DSL 编辑器', spellcheck: 'false' }),
+                EditorView.contentAttributes.of({ 'aria-label': '兴语 XCL 编辑器', spellcheck: 'false' }),
                 EditorView.theme({
                     '&': { backgroundColor: '#141419', color: '#e4e4ed', border: '1px solid #3b3b49', borderRadius: '6px', fontSize: '13px' },
                     '&.cm-focused': { outline: '1px solid #d9b36c' },

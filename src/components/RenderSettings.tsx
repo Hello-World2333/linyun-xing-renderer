@@ -1,5 +1,5 @@
 import { Button, Collapse, ColorPicker, InputNumber, Slider, Switch } from 'antd';
-import { ReloadOutlined, SettingOutlined } from '@ant-design/icons';
+import { BgColorsOutlined, ColumnWidthOutlined, FontSizeOutlined, HighlightOutlined, LineHeightOutlined, ReloadOutlined, SettingOutlined, ZoomInOutlined } from '@ant-design/icons';
 import { DEFAULT_RENDER_SETTINGS, normalizeRenderSettings, RENDER_SETTING_LIMITS, type RenderSettings } from '../xing/renderSettings';
 import './RenderSettings.css';
 
@@ -11,10 +11,10 @@ export interface RenderSettingsPanelProps {
 }
 
 const NUMERIC_SETTINGS = [
-    { key: 'strokeWidth', label: '笔画线宽', hint: '默认 0.086，接近游戏正文 Sprite 的实际线宽', suffix: '' },
-    { key: 'glyphScale', label: '渲染缩放', hint: '字形、字格和间距一起等比缩放', suffix: '倍' },
-    { key: 'letterSpacing', label: '额外字间距', hint: '相邻字格之间增加的距离', suffix: '格' },
-    { key: 'lineSpacing', label: '行间距', hint: '相邻两行中心的距离，默认 1.5 格', suffix: '格' },
+    { key: 'strokeWidth', icon: HighlightOutlined, label: '笔画线宽', hint: '默认 0.086，接近游戏正文 Sprite 的实际线宽', suffix: '' },
+    { key: 'glyphScale', icon: ZoomInOutlined, label: '渲染缩放', hint: '字形、字格和间距一起等比缩放', suffix: '倍' },
+    { key: 'letterSpacing', icon: ColumnWidthOutlined, label: '额外字间距', hint: '相邻字格之间增加的距离', suffix: '格' },
+    { key: 'lineSpacing', icon: LineHeightOutlined, label: '行间距', hint: '相邻两行中心的距离，默认 1.5 格', suffix: '格' },
 ] as const;
 
 export function RenderSettingsPanel({ value, onChange, defaults }: RenderSettingsPanelProps) {
@@ -26,14 +26,14 @@ export function RenderSettingsPanel({ value, onChange, defaults }: RenderSetting
             size="small"
             items={[{
                 key: 'settings',
-                label: <span className="render-settings-title"><SettingOutlined /> 渲染参数 <span className="render-settings-local">仅保存在本机</span></span>,
+                label: <span className="render-settings-title"><SettingOutlined aria-hidden="true" /> 渲染参数 <span className="render-settings-local">仅保存在本机</span></span>,
                 children: (
                     <div className="render-settings-body">
                         <p className="render-settings-note">预览与 SVG / PNG 导出使用相同参数。</p>
                         <div className="render-settings-numbers">
-                            {NUMERIC_SETTINGS.map(({ key, label, hint, suffix }) => (
+                            {NUMERIC_SETTINGS.map(({ key, label, hint, suffix, icon: Icon }) => (
                                 <div className="render-setting" key={key}>
-                                    <label htmlFor={`render-${key}`} title={hint}>{label}</label>
+                                    <label className="ui-label" htmlFor={`render-${key}`} title={hint}><Icon aria-hidden="true" />{label}</label>
                                     <div className="render-setting-controls">
                                         <Slider
                                             {...RENDER_SETTING_LIMITS[key]}
@@ -57,12 +57,13 @@ export function RenderSettingsPanel({ value, onChange, defaults }: RenderSetting
                         </div>
                         <div className="render-settings-colors">
                             <div className="render-setting-color">
-                                <span>前景色</span>
-                                <ColorPicker value={settings.stroke} disabledAlpha showText onChange={(_, hex) => change({ stroke: hex })} />
+                                <span className="ui-label"><FontSizeOutlined aria-hidden="true" />前景色</span>
+                                <ColorPicker aria-label="前景色" value={settings.stroke} disabledAlpha showText onChange={(_, hex) => change({ stroke: hex })} />
                             </div>
                             <div className="render-setting-color">
-                                <span>背景色</span>
+                                <span className="ui-label"><BgColorsOutlined aria-hidden="true" />背景色</span>
                                 <ColorPicker
+                                    aria-label="背景色"
                                     value={settings.background === 'transparent' ? (defaults?.background ?? DEFAULT_RENDER_SETTINGS.background) : settings.background}
                                     disabled={settings.background === 'transparent'}
                                     disabledAlpha
@@ -73,6 +74,8 @@ export function RenderSettingsPanel({ value, onChange, defaults }: RenderSetting
                             <label className="render-setting-transparent">
                                 <Switch
                                     size="small"
+                                    aria-label="透明背景"
+                                    title="透明背景"
                                     checked={settings.background === 'transparent'}
                                     onChange={(checked) => change({ background: checked ? 'transparent' : normalizeRenderSettings(defaults).background })}
                                 />
@@ -80,7 +83,7 @@ export function RenderSettingsPanel({ value, onChange, defaults }: RenderSetting
                             </label>
                         </div>
                         <div className="render-settings-footer">
-                            <Button size="small" icon={<ReloadOutlined />} onClick={() => onChange(normalizeRenderSettings(defaults))}>恢复默认</Button>
+                            <Button size="small" icon={<ReloadOutlined aria-hidden="true" />} onClick={() => onChange(normalizeRenderSettings(defaults))}>恢复默认</Button>
                         </div>
                     </div>
                 ),

@@ -1,4 +1,5 @@
 import { Button, Tag } from 'antd';
+import { EditOutlined, PlusOutlined } from '@ant-design/icons';
 import type { NotedGlyph } from '../xing/notedGlyphs';
 import { Glyph } from './Glyph';
 
@@ -37,9 +38,9 @@ export function NotedGlyphCard({ glyph, onUseGlyph, variant = 'card' }: {
                 <Glyph shape={glyph.shape} size={row ? 34 : exact ? 116 : 58} background={row ? undefined : '#0d0d10'} />
             </div>
             <div className={row ? 'palette-row-text' : undefined}>
-                <Tag style={{ marginInlineEnd: 0 }}>备注字形</Tag>
+                <Tag className="noted-glyph-tag">备注字形</Tag>
                 <div className={row ? 'palette-zh' : exact ? 'exact-note' : 'entry-card-note'} title={glyph.note}>
-                    ✎ {glyph.note}
+                    <EditOutlined aria-hidden="true" /> {glyph.note}
                 </div>
             </div>
             <Button
@@ -47,6 +48,8 @@ export function NotedGlyphCard({ glyph, onUseGlyph, variant = 'card' }: {
                 type={row ? 'default' : exact ? 'primary' : 'link'}
                 className={row ? 'palette-row-use' : exact ? undefined : 'entry-card-use'}
                 draggable={false}
+                icon={<PlusOutlined aria-hidden="true" />}
+                title={`使用备注字形：${glyph.note}`}
                 aria-label={`使用备注字形：${glyph.note}`}
                 style={row ? { marginLeft: 'auto', flexShrink: 0, minHeight: 40 } : undefined}
                 onClick={(event) => {

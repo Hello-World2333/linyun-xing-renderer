@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Alert, Button, Collapse, Input, InputNumber, Modal, Segmented, Select, Space, Tag, Tooltip, Typography } from 'antd';
-import { ArrowRightOutlined, SwapOutlined } from '@ant-design/icons';
+import { ArrowRightOutlined, CalculatorOutlined, CodeOutlined, InfoCircleOutlined, LoginOutlined, LogoutOutlined, SwapOutlined } from '@ant-design/icons';
 import { convertUnit, formatNumeral, parseNumeral, UNIT_DEFINITIONS, UNIT_SOURCE_NOTES, type NumeralBase, type UnitDirection } from '../xing/units';
 import { formatNumeralDsl } from '../xing/numeralDsl';
 import './UnitConverter.css';
@@ -61,17 +61,17 @@ export function UnitConverter({ open, onClose }: UnitConverterProps) {
     <Select aria-label={`${side}单位`} value={definition.id} onChange={setUnitId}
       options={definitions.map(item => ({ value: item.id, label: shortUnit(human ? item.humanLabel : item.xingLabel) }))} />
   );
-  return <Modal title="单位与进制换算" open={open} onCancel={onClose} footer={null} width={1000} className="unit-converter-modal">
+  return <Modal title={<span className="ui-label"><CalculatorOutlined aria-hidden="true" />单位与进制换算</span>} open={open} onCancel={onClose} footer={null} width={1000} className="unit-converter-modal">
     <div className="unit-converter">
       <nav className="unit-categories" aria-label="换算类型">
         {groups.map(item => <button type="button" key={item.id} aria-pressed={category === item.id}
           onClick={() => chooseCategory(item.id)}><span aria-hidden="true" style={{ whiteSpace: 'nowrap' }}>{item.symbol}</span>{item.label}</button>)}
       </nav>
       <section className="unit-workspace" aria-label={`${group.label}换算`}>
-        <div className="unit-heading"><h3>{group.label}</h3><Tooltip title="交换输入与输出"><Button aria-label="交换输入与输出" icon={<SwapOutlined />} onClick={swap} /></Tooltip></div>
+        <div className="unit-heading"><h3>{group.label}</h3><Tooltip title="交换输入与输出"><Button title="交换输入与输出" aria-label="交换输入与输出" icon={<SwapOutlined />} onClick={swap} /></Tooltip></div>
         <div className="unit-io">
           <div className="unit-io-card">
-            <div className="unit-card-title"><span>输入</span>{withUnits && <Tag>{humanInput ? '人类' : '兴人'}</Tag>}</div>
+            <div className="unit-card-title"><span className="ui-label"><LoginOutlined aria-hidden="true" />输入</span>{withUnits && <Tag>{humanInput ? '人类' : '兴人'}</Tag>}</div>
             <div className="unit-controls">{unitControl(humanInput, '输入')}<Segmented aria-label="输入进制" options={baseOptions} value={inputBase} onChange={value => setInputBase(value as NumeralBase)} /></div>
             <Input.TextArea value={input} onChange={event => setInput(event.target.value)} aria-label="待换算数值"
               placeholder="0" autoSize={{ minRows: 4, maxRows: 8 }} maxLength={2048} spellCheck={false} status={conversion.error ? 'error' : undefined} />
@@ -79,7 +79,7 @@ export function UnitConverter({ open, onClose }: UnitConverterProps) {
           </div>
           <ArrowRightOutlined className="unit-flow-arrow" aria-hidden="true" />
           <div className="unit-io-card unit-output-card">
-            <div className="unit-card-title"><span>输出</span>{withUnits && <Tag color="gold">{humanInput ? '兴人' : '人类'}</Tag>}</div>
+            <div className="unit-card-title"><span className="ui-label"><LogoutOutlined aria-hidden="true" />输出</span>{withUnits && <Tag color="gold">{humanInput ? '兴人' : '人类'}</Tag>}</div>
             <div className="unit-controls">{unitControl(!humanInput, '输出')}<Segmented aria-label="输出进制" options={baseOptions} value={outputBase} onChange={value => setOutputBase(value as NumeralBase)} /></div>
             <div className="unit-result" aria-live="polite" aria-label="换算结果">
               {result ? <Typography.Paragraph copyable={{ text: result.text }}>{result.kind === 'approximate' && <span>≈ </span>}{result.text}</Typography.Paragraph> : <span className="unit-result-empty">—</span>}
@@ -87,13 +87,13 @@ export function UnitConverter({ open, onClose }: UnitConverterProps) {
             <div className="unit-result-status">{result && <Tag color={result.kind === 'approximate' ? 'orange' : 'green'}>{result.kind === 'finite' ? '精确' : result.kind === 'repeating' ? '循环小数' : '截断近似'}</Tag>}</div>
           </div>
         </div>
-        {conversion.dsl && <section aria-label="兴人数字 DSL 输出">
-          <Space wrap><Typography.Text strong>兴人数字 DSL</Typography.Text><Tag color={conversion.dsl.kind === 'exact' ? 'green' : 'orange'}>{conversion.dsl.kind === 'exact' ? '精确' : '近似'}</Tag></Space>
+        {conversion.dsl && <section aria-label="兴人数字 XCL 输出">
+          <Space wrap><Typography.Text strong className="ui-label"><CodeOutlined aria-hidden="true" />兴人数字 XCL</Typography.Text><Tag color={conversion.dsl.kind === 'exact' ? 'green' : 'orange'}>{conversion.dsl.kind === 'exact' ? '精确' : '近似'}</Tag></Space>
           <Typography.Paragraph copyable={{ text: conversion.dsl.text }} style={{ overflowWrap: 'anywhere', marginTop: 8 }}><Typography.Text code>{conversion.dsl.text}</Typography.Text></Typography.Paragraph>
-          <Typography.Paragraph type="secondary">{conversion.dsl.note} 可复制到 DSL 编辑器；仅含换算后的数值，始终使用兴人七进制表达。</Typography.Paragraph>
+          <Typography.Paragraph type="secondary">{conversion.dsl.note} 可复制到 XCL 编辑器；仅含换算后的数值，始终使用兴人七进制表达。</Typography.Paragraph>
         </section>}
         {conversion.error && <Alert type="error" showIcon title={conversion.error} />}
-        <Collapse ghost className="unit-details" items={[{ key: 'precision', label: '精度与来源', children: <Space orientation="vertical" style={{ width: '100%' }}>
+        <Collapse ghost className="unit-details" items={[{ key: 'precision', label: <span className="ui-label"><InfoCircleOutlined aria-hidden="true" />精度与来源</span>, children: <Space orientation="vertical" style={{ width: '100%' }}>
           <Space wrap><Typography.Text>最大小数位</Typography.Text><InputNumber aria-label="最大小数位数" min={1} max={1000} precision={0} value={maxDigits} onChange={value => value !== null && setMaxDigits(Math.max(1, Math.min(1000, Math.trunc(value))))} /></Space>
           {result && <Typography.Paragraph className="unit-fraction">精确分数（十进制）：{result.exactFraction}</Typography.Paragraph>}
           {withUnits && <Typography.Text type="secondary">{definition.evidence}</Typography.Text>}
