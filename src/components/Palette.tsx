@@ -19,6 +19,7 @@ const { Text } = Typography;
 
 export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
     const [query, setQuery] = useState('');
+    const [activeResult, setActiveResult] = useState(0);
     const [tab, setTab] = useState<'base' | 'noted' | 'all'>('base');
 
     const notedGlyphs = useMemo(() => getNotedGlyphs(notes), [notes]);
@@ -52,7 +53,22 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
                 aria-label="搜索部件库"
                 placeholder="搜索文字..."
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => { setQuery(event.target.value); setActiveResult(0); }}
+                onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || !results.length) return;
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        const next = (activeResult + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length;
+                        setActiveResult(next);
+                        event.currentTarget.closest('.palette')?.querySelectorAll('.palette-list > [data-word], .palette-list > [data-noted-glyph]').item(next)?.scrollIntoView({ block: 'nearest' });
+                    } else if (event.key === 'Enter') {
+                        event.preventDefault();
+                        const hit = results[activeResult] ?? results[0];
+                        if (hit.kind === 'noted') onUseGlyph(hit.glyph.dsl);
+                        else if (event.shiftKey) onSelect(hit.entry.word);
+                        else onUse(hit.entry.word);
+                    }
+                }}
                 style={{ marginBottom: 8 }}
             />
 
@@ -111,7 +127,7 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
                     ) : (
                         <div
                             key={hit.entry.word}
-                            className="palette-row"
+                            className={`palette-row${results[activeResult] === hit ? ' keyboard-active' : ''}`}
                             data-word={hit.entry.word}
                             draggable
                             onDragStart={(event) => {

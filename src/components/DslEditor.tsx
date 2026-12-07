@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useImperativeHandle, type Ref } from 'react
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars, drawSelection } from '@codemirror/view';
 import { bracketMatching, indentOnInput, StreamLanguage, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import { defaultKeymap, history, historyKeymap, indentWithTab, toggleTabFocusMode } from '@codemirror/commands';
+import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
+import { search, searchKeymap, openSearchPanel, gotoLine, findNext, findPrevious } from '@codemirror/search';
 import { setDiagnostics } from '@codemirror/lint';
 import { tags } from '@lezer/highlight';
 import { dictionary, WORDS } from '../data';
@@ -41,7 +42,16 @@ const colors = HighlightStyle.define([
     { tag: tags.invalid, color: '#ff9393' },
 ]);
 
-export interface DslEditorHandle { focusAt: (pos: number, end?: number) => void; format: () => void; insertText: (text: string) => void }
+export interface DslEditorHandle {
+    focusAt: (pos: number, end?: number) => void;
+    focus: () => void;
+    search: () => void;
+    gotoLine: () => void;
+    complete: () => void;
+    toggleTabFocus: () => void;
+    format: () => void;
+    insertText: (text: string) => void;
+}
 interface Props {
     value: string;
     onChange: (value: string, cursor: number) => void;
@@ -66,6 +76,11 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
     completionOptions.current = noteOptions;
     const external = useRef(false);
     useImperativeHandle(ref, () => ({
+        focus() { view.current?.focus(); },
+        toggleTabFocus() { if (view.current) { view.current.focus(); toggleTabFocusMode(view.current); } },
+        search() { if (view.current) openSearchPanel(view.current); },
+        gotoLine() { if (view.current) gotoLine(view.current); },
+        complete() { if (view.current) { view.current.focus(); startCompletion(view.current); } },
         focusAt(pos, end = pos) {
             const editor = view.current;
             if (!editor) return;
@@ -92,6 +107,13 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
             state: EditorState.create({ doc: value, extensions: [
                 lineNumbers(), highlightActiveLine(), highlightSpecialChars(), drawSelection(),
                 history(), indentOnInput(), bracketMatching(), closeBrackets(),
+                search({ top: true }),
+                EditorState.phrases.of({
+                    'Find': '查找', 'Replace': '替换', 'next': '下一个', 'previous': '上一个',
+                    'all': '全选匹配', 'match case': '区分大小写', 'by word': '全字匹配',
+                    'regexp': '正则表达式', 'replace': '替换', 'replace all': '全部替换',
+                    'close': '关闭', 'Go to line': '跳转到行', 'go': '跳转',
+                }),
                 language, syntaxHighlighting(colors), EditorView.lineWrapping,
                 autocompletion({ interactionDelay: 0, override: [(context) => {
                     const match = context.matchBefore(/[A-Za-z0-9_.]*/);
@@ -111,7 +133,10 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
                     { key: 'Shift-Alt-f', run: () => { callbacks.current.onFormat(); return true; } },
                     // Fall through to indentation only when no completion can be accepted.
                     { key: 'Tab', run: acceptCompletion },
-                    ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab,
+                    { key: 'Mod-g', run: gotoLine },
+                    { key: 'Mod-h', run: openSearchPanel },
+                    { key: 'F3', run: findNext, shift: findPrevious },
+                    ...completionKeymap, ...searchKeymap, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab,
                 ]),
                 EditorView.updateListener.of((update) => {
                     if (update.docChanged && !external.current) callbacks.current.onChange(update.state.doc.toString(), update.state.selection.main.head);

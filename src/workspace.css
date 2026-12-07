@@ -30,6 +30,19 @@
 .source-preview-status.source-preview-error { color: #ffd591; }
 .source-lookup .palette, .source-lookup .dict-panel { height: auto; max-height: none; }
 .source-lookup [draggable='true'] { cursor: pointer; }
+.source-command-list { max-height: 50vh; overflow: auto; margin: 12px 0; }
+.source-command-item { display: flex; gap: 12px; align-items: center; width: 100%; padding: 10px 12px; text-align: left; border: 1px solid transparent; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.source-command-item.is-active, .source-command-item:focus-visible { background: #d9b36c20; border-color: #d9b36c; outline: none; }
+.source-command-shortcut { margin-left: auto; color: #bcb7aa; white-space: nowrap; }
+.source-command-item > span:not(.source-command-shortcut) .source-command-shortcut { display: block; font-size: 12px; white-space: normal; }
+.source-lookup .palette-row.keyboard-active { border-color: #d9b36c; background: #d9b36c15; }
+.source-command-hint, .source-keyboard-hint { font-size: 12px; color: #a2a2b3; }
+.source-keyboard-hint { margin: 0 0 8px; }
+.source-preview-paper:focus-visible { outline: 2px solid #d9b36c; outline-offset: 2px; }
+.dsl-input .cm-search { padding: 8px; }
+.dsl-input .cm-search input, .dsl-input .cm-goto-line input { background: #141419; color: #eee; border: 1px solid #565664; border-radius: 3px; }
+.dsl-input .cm-search label { display: inline-flex; align-items: center; gap: 3px; margin: 4px; }
+.dsl-input .cm-panels { background: #23232c; color: #eee; }
 @media (max-width: 900px) {
     .source-workspace > .col.source-columns { grid-template-columns: minmax(0, 1fr); }
     .source-editor-panel, .source-preview-panel { position: static; }

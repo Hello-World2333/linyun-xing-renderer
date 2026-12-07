@@ -89,6 +89,7 @@ import { RenderSettingsPanel } from './components/RenderSettings';
 import { loadRenderSettings, saveRenderSettings } from './xing/renderSettings';
 import { UnitConverter } from './components/UnitConverter';
 import { DslEditor, type DslEditorHandle } from './components/DslEditor';
+import { SourceCommands } from './components/SourceCommands';
 import { SourcePreview } from './components/SourcePreview';
 import { dslCellAt, dslCellSpans } from './xing/dslPositions';
 import { MessageLibrary } from './components/MessageLibrary';
@@ -298,6 +299,8 @@ export default function App() {
     const dslEditorRef = useRef<DslEditorHandle>(null);
     const [sourceCursor, setSourceCursor] = useState(0);
     const [sourceSidebarOpen, setSourceSidebarOpen] = useState(false);
+    const [sourceSidebarTab, setSourceSidebarTab] = useState('palette');
+    const [sourceCommandMode, setSourceCommandMode] = useState<'commands' | 'words' | null>(null);
     const [dslError, setDslError] = useState<DslError | null>(() => {
         try { parseDsl(dsl, dictionary); return null; }
         catch (error) { return error instanceof DslError ? error : new DslError(String(error)); }
@@ -1376,6 +1379,66 @@ export default function App() {
     const rowsCount = rows.length;
     const cellsCount = rows.reduce((sum, row) => sum + row.length, 0);
 
+    const focusSource = () => { setSourceSidebarOpen(false); dslEditorRef.current?.focus(); };
+    const focusPreview = () => document.querySelector<HTMLElement>('.source-preview-paper')?.focus();
+    const openSourceSidebar = (tab: string) => {
+        setSourceSidebarTab(tab);
+        setSourceSidebarOpen(true);
+    };
+    const jumpProblem = (backwards = false) => {
+        const errors = dslErrors;
+        const target = backwards
+            ? [...errors].reverse().find(item => item.pos < sourceCursor) ?? errors.at(-1)
+            : errors.find(item => item.pos > sourceCursor) ?? errors[0];
+        if (target) dslEditorRef.current?.focusAt(target.pos, target.end);
+    };
+    const sourceCommands = [
+        { id: 'words', label: '查字：搜索词典与备注并插入', shortcut: 'Ctrl+P', run: () => setSourceCommandMode('words') },
+        { id: 'editor', label: '聚焦源码编辑器', shortcut: 'Ctrl+1', run: focusSource },
+        { id: 'preview', label: '聚焦预览（方向键选字，Enter 返回源码）', shortcut: 'Ctrl+2', run: focusPreview },
+        { id: 'dictionary', label: '打开字典与备注侧栏', shortcut: 'Ctrl+Shift+D', run: () => openSourceSidebar('dictionary') },
+        { id: 'sidebar', label: '打开或收起查字侧栏', shortcut: 'Ctrl+B', run: () => setSourceSidebarOpen(value => !value) },
+        { id: 'search', label: '源码查找与替换', shortcut: 'Ctrl+F / Ctrl+H', run: () => dslEditorRef.current?.search() },
+        { id: 'line', label: '跳转源码行号', shortcut: 'Ctrl+G', run: () => dslEditorRef.current?.gotoLine() },
+        { id: 'format', label: '格式化源码', shortcut: 'Shift+Alt+F', run: formatDsl },
+        { id: 'complete', label: '触发源码补全', shortcut: 'Ctrl+Space', run: () => dslEditorRef.current?.complete() },
+        { id: 'tabfocus', label: '切换 Tab 焦点导航模式（Tab 可离开编辑器）', shortcut: 'Ctrl+M', run: () => dslEditorRef.current?.toggleTabFocus() },
+        { id: 'problem', label: '定位下一个语法错误', shortcut: 'F8 / Shift+F8', run: () => jumpProblem() },
+        { id: 'library', label: '打开文章库', shortcut: '', run: () => setLibraryOpen(true) },
+        { id: 'settings', label: '聚焦预览渲染参数', shortcut: '', run: () => document.querySelector<HTMLElement>('.source-preview-panel .ant-collapse-header')?.focus() },
+    ];
+    useEffect(() => {
+        if (view !== 'source') return;
+        dslEditorRef.current?.focus();
+    }, [view]);
+    useEffect(() => {
+        if (view !== 'source') return;
+        const onKey = (event: KeyboardEvent) => {
+            if (event.isComposing) return;
+            const mod = event.ctrlKey || event.metaKey;
+            const key = event.key.toLowerCase();
+            // Respect dialogs and nested word details; Escape belongs to the topmost surface.
+            if (sourceCommandMode || drawerWord || libraryOpen || helpOpen || hwOpen || unitsOpen || shareOpen) return;
+            let action: (() => void) | undefined;
+            if (mod && !event.altKey) {
+                if (key === 'p') action = () => setSourceCommandMode(event.shiftKey ? 'commands' : 'words');
+                else if (key === '1') action = focusSource;
+                else if (key === '2') action = focusPreview;
+                else if (key === 'b') action = () => setSourceSidebarOpen(value => !value);
+                else if (key === 'd' && event.shiftKey) action = () => openSourceSidebar('dictionary');
+            }
+            if (event.key === 'F8') action = () => jumpProblem(event.shiftKey);
+            if (event.key === 'F6') action = () => {
+                const inEditor = document.activeElement?.closest('.source-editor-panel');
+                if (inEditor) focusPreview(); else focusSource();
+            };
+            if (event.key === 'Escape' && sourceSidebarOpen) action = focusSource;
+            if (action) { event.preventDefault(); event.stopPropagation(); action(); }
+        };
+        window.addEventListener('keydown', onKey, true);
+        return () => window.removeEventListener('keydown', onKey, true);
+    });
+
     const palettePanel = (
         <Palette onUseGlyph={useGlyph} recent={recent} notes={notes}
             onSelect={setDrawerWord}
@@ -1439,7 +1502,8 @@ export default function App() {
                                     { label: <><FileImageOutlined /> 渲染</>, value: 'render' },
                                 ]}
                             />
-                            {view === 'source' && <Button icon={<BookOutlined />} onClick={() => setSourceSidebarOpen(true)}>查字 / 字典</Button>}
+                            {view === 'source' && <Button onClick={() => setSourceCommandMode('commands')} title="Ctrl+Shift+P">命令 / 快捷键</Button>}
+                            {view === 'source' && <Button icon={<BookOutlined />} onClick={() => openSourceSidebar('palette')} title="Ctrl+B">查字 / 字典</Button>}
                             <Button icon={<EditOutlined />} onClick={() => setHwOpen(true)}>
                                 手写搜索
                             </Button>
@@ -1840,6 +1904,7 @@ export default function App() {
                                     )}
                                 </div>
                                 {copyStatus !== null ? <Alert closable onClose={() => setCopyStatus(null)} title={copyStatus} style={{ marginBottom: 8 }} /> : null}
+                                {view === 'source' && <div className="source-keyboard-hint">Ctrl+P 查字 · Ctrl+Shift+P 命令 · Ctrl+1/2 源码/预览 · Ctrl+F 查找 · F8 问题</div>}
                                 <DslEditor ref={dslEditorRef} value={dsl} onChange={handleDslChange}
                                     onFormat={formatDsl} onCursorChange={(cursor, text) => {
                                         setSourceCursor(cursor);
@@ -1890,14 +1955,23 @@ export default function App() {
                         ))}
                     </nav>}
                     <Drawer title="查字 / 字典" open={view === 'source' && sourceSidebarOpen}
-                        onClose={() => setSourceSidebarOpen(false)} size={440} mask={false} destroyOnHidden={false}>
+                        onClose={() => { setSourceSidebarOpen(false); dslEditorRef.current?.focus(); }}
+                        afterOpenChange={open => { if (open) document.querySelector<HTMLInputElement>('.source-lookup .ant-tabs-tabpane-active input')?.focus(); }} size={440} mask={false} destroyOnHidden={false}>
                         <div className="source-lookup" onDragStartCapture={event => event.preventDefault()}>
-                            <Tabs items={[
+                            <Tabs activeKey={sourceSidebarTab} onChange={tab => {
+                                setSourceSidebarTab(tab);
+                                requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.source-lookup .ant-tabs-tabpane-active input')?.focus());
+                            }} items={[
                                 { key: 'palette', label: '查字 / 部件库', children: palettePanel },
                                 { key: 'dictionary', label: '字典 / 备注', children: dictionaryPanel },
                             ]} />
                         </div>
                     </Drawer>
+                    <SourceCommands open={view === 'source' && sourceCommandMode !== null}
+                        mode={sourceCommandMode ?? 'commands'} commands={sourceCommands} notes={notes}
+                        onClose={() => setSourceCommandMode(null)}
+                        onInsert={text => { setSourceCommandMode(null); dslEditorRef.current?.insertText(text); }}
+                        onInspect={word => { setSourceCommandMode(null); setDrawerWord(word); }} />
                     <WordDrawer
                         word={drawerWord}
                         onClose={() => setDrawerWord(null)}

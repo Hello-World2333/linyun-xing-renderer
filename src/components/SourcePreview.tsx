@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { EyeOutlined } from '@ant-design/icons';
 import type { EditorNode } from '../xing/editor';
 import type { RenderSettings } from '../xing/renderSettings';
@@ -16,6 +16,7 @@ export interface SourcePreviewProps {
 
 export function SourcePreview({ rows, highlight, renderSettings, onSettingsChange, error, onPick }: SourcePreviewProps) {
     const paperRef = useRef<HTMLDivElement>(null);
+    const [keyboardCell, setKeyboardCell] = useState<{ row: number; col: number } | null>(null);
     const highlightedRow = highlight?.row;
     const highlightedCol = highlight?.col;
 
@@ -77,12 +78,34 @@ export function SourcePreview({ rows, highlight, renderSettings, onSettingsChang
                 ref={paperRef}
                 style={{ background: renderSettings.background, overflow: 'auto', overscrollBehavior: 'contain' }}
                 tabIndex={0}
+                onFocus={() => setKeyboardCell(highlight ?? { row: 0, col: 0 })}
+                onBlur={() => setKeyboardCell(null)}
+                onKeyDown={(event) => {
+                    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+                    const current = keyboardCell ?? highlight ?? { row: 0, col: 0 };
+                    if (event.key === 'Enter') { event.preventDefault(); onPick(current.row, current.col); return; }
+                    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+                    event.preventDefault();
+                    const row = Math.max(0, Math.min(rows.length - 1, current.row + (event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0)));
+                    const col = Math.max(0, Math.min((rows[row]?.length ?? 1) - 1, current.col + (event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0)));
+                    setKeyboardCell({ row, col });
+                    const cell = paperRef.current?.querySelectorAll('.render-row').item(row)?.children.item(col);
+                    const paper = paperRef.current;
+                    if (paper && cell) {
+                        const target = cell.getBoundingClientRect();
+                        const viewport = paper.getBoundingClientRect();
+                        if (target.left < viewport.left) paper.scrollLeft += target.left - viewport.left;
+                        else if (target.right > viewport.right) paper.scrollLeft += target.right - viewport.right;
+                        if (target.top < viewport.top) paper.scrollTop += target.top - viewport.top;
+                        else if (target.bottom > viewport.bottom) paper.scrollTop += target.bottom - viewport.bottom;
+                    }
+                }}
                 role="region"
                 aria-label="只读渲染预览，可横向和纵向滚动"
             >
                 <RenderView
                     rows={rows}
-                    highlight={highlight}
+                    highlight={keyboardCell ?? highlight}
                     onPick={onPick}
                     renderSettings={renderSettings}
                     fg={renderSettings.stroke}
