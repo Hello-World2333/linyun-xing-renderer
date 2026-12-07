@@ -22,6 +22,8 @@ export function getNotedGlyphs(notes: Record<string, string>): NotedGlyph[] {
 export function searchNotedGlyphs(query: string, glyphs: NotedGlyph[]): NotedGlyph[] {
     if (!query.trim()) return glyphs;
     const byKey = new Map(glyphs.map(item => [item.key, item]));
-    const entries = glyphs.map(item => ({ word: item.key, zh: item.note, gloss: '', en: item.dsl, note: item.note, type: '', struct: '', c1: '', c2: '', mod: '', cat: '', comp: '', num: null }));
-    return searchWords(query, entries).map(hit => byKey.get(hit.entry.word)!);
+    const entries = glyphs.map(item => ({ word: item.key, zh: item.note, gloss: '', en: item.dsl, note: '', type: '', struct: '', c1: '', c2: '', mod: '', cat: '', comp: '', num: null }));
+    // 备注与完整 DSL 都交给词条搜索，保证跨字段、多词和拼写纠错行为一致。
+    const notes = Object.fromEntries(glyphs.map(item => [item.key, item.note]));
+    return searchWords(query, entries, notes).map(hit => byKey.get(hit.entry.word)!);
 }

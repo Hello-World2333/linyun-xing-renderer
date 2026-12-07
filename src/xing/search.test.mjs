@@ -56,3 +56,37 @@ test('prefix, substring, fuzzy subsequence and notes remain searchable', () => {
     assert.equal(searchWords('自己的叫法', entries, { axbycz: '自己的叫法' })[0].entry.word, 'axbycz');
     assert.deepEqual(searchWords('  ', entries).map(({ entry }) => entry.word), ['abcde', 'axbycz', 'middle-abc']);
 });
+
+test('multi-word queries match across fields and local/community notes, requiring every term', () => {
+    const entries = [
+        entry('water', '水', { en: 'flowing liquid', cat: '自然', note: 'community river' }),
+        entry('flow', '流', { en: 'flowing' }),
+    ];
+    for (const query of ['water 自然', '自然 liquid', '水 flowing', 'river 水', 'water 自己', '自然  flowing\t水']) {
+        assert.deepEqual(searchWords(query, entries, { water: '自己叫法' }).map(hit => hit.entry.word), ['water'], query);
+    }
+    assert.deepEqual(searchWords('water missing', entries), []);
+    assert.equal(searchWords('flowing liquid', entries)[0].entry.word, 'water');
+});
+
+test('normalization covers width, case, combining accents, and whitespace without changing DSL names', () => {
+    const entries = [entry('cafe', '咖啡', { en: 'Café au lait' }), entry('1en1', '数字')];
+    for (const query of ['ＣＡＦＥ', 'café', 'cafe\u0301', '  ＣＡＦÉ\tAU\n LAIT  ']) {
+        assert.equal(searchWords(query, entries)[0].entry.word, 'cafe', query);
+    }
+    assert.equal(searchWords('１ｅｎ１', entries)[0].entry.word, '1en1');
+    assert.equal(searchWords('ｃａｆｅ', entries, { '1en1': 'cafe' })[0].entry.word, 'cafe');
+});
+
+test('bounded Latin typo correction handles replacement, omission, insertion and transposition', () => {
+    const entries = [entry('water', '水'), entry('elephant', '象'), entry('note', '备注')];
+    for (const query of ['watre', 'wster', 'wter', 'waterr']) {
+        assert.ok(searchWords(query, entries).some(hit => hit.entry.word === 'water'), query);
+    }
+    assert.ok(searchWords('elaphent', entries).some(hit => hit.entry.word === 'elephant'));
+    assert.ok(searchWords('rivsr', entries, { note: 'river' }).some(hit => hit.entry.word === 'note'));
+    assert.equal(searchWords('water', entries, { note: 'watre' })[0].entry.word, 'water');
+    assert.deepEqual(searchWords('wat', [entry('cat', '猫')]), []);
+    assert.deepEqual(searchWords('木', [entry('water', '水')]), []);
+    assert.deepEqual(searchWords('zzzz', entries), []);
+});
