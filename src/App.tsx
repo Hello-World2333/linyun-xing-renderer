@@ -6,6 +6,7 @@ import {
     ConfigProvider,
     Input,
     InputNumber,
+    Dropdown,
     Modal,
     Popconfirm,
     Segmented,
@@ -17,6 +18,19 @@ import {
     theme,
 } from 'antd';
 import {
+    AppstoreOutlined,
+    ArrowLeftOutlined,
+    ArrowRightOutlined,
+    BookOutlined,
+    CalculatorOutlined,
+    CheckCircleOutlined,
+    CodeOutlined,
+    FileImageOutlined,
+    FolderOpenOutlined,
+    FormOutlined,
+    MoreOutlined,
+    ScissorOutlined,
+    ShareAltOutlined,
     ClearOutlined,
     CopyOutlined,
     DeleteOutlined,
@@ -27,6 +41,8 @@ import {
     ReloadOutlined,
     UndoOutlined,
 } from '@ant-design/icons';
+import { copyPng, svgToPng } from './xing/imageExport';
+import './workspace.css';
 import { dictionary, WORDS } from './data';
 import {
     DslError,
@@ -72,7 +88,7 @@ import { UnitConverter } from './components/UnitConverter';
 import { DslEditor, type DslEditorHandle } from './components/DslEditor';
 import { dslCellAt } from './xing/dslPositions';
 import { MessageLibrary } from './components/MessageLibrary';
-import { readMessages, writeMessages, validateMessageDsl, type XingMessage } from './xing/messages';
+import { ACTIVE_MESSAGE_KEY, readMessages, writeMessages, updateMessageDraft, type XingMessage } from './xing/messages';
 import { moveCellBatch, takeCellBatch, resolveCellBatch, type CellAddress, type CellBatch } from './components/multiselect';
 
 const { Text } = Typography;
@@ -251,11 +267,21 @@ function initialRows(): EditorNode[][] {
 
 export default function App() {
     const [selectedCells, setSelectedCells] = useState<CellAddress[]>([]);
-    const [rows, setRows] = useState<EditorNode[][]>(() => loadStoredRows() ?? initialRows());
+    const [rows, setRows] = useState<EditorNode[][]>(() => {
+        try {
+            const id = window.localStorage.getItem(ACTIVE_MESSAGE_KEY);
+            return readMessages(window.localStorage).find(item => item.id === id)?.draftRows ?? loadStoredRows() ?? initialRows();
+        } catch { return loadStoredRows() ?? initialRows(); }
+    });
     const [selection, setSelection] = useState<Selection | null>({ row: 0, col: 0, path: [] });
     const [mobilePanel, setMobilePanel] = useState<'editor' | 'palette' | 'dictionary'>('editor');
     const [view, setView] = useState<'edit' | 'render'>('edit');
-    const [dsl, setDsl] = useState(() => rowsToDsl(loadStoredRows() ?? initialRows()));
+    const [dsl, setDsl] = useState(() => {
+        try {
+            const id = window.localStorage.getItem(ACTIVE_MESSAGE_KEY);
+            return readMessages(window.localStorage).find(item => item.id === id)?.dsl ?? rowsToDsl(loadStoredRows() ?? initialRows());
+        } catch { return rowsToDsl(loadStoredRows() ?? initialRows()); }
+    });
     const [saved, setSaved] = useState(false);
     const [clip, setClip] = useState<EditorNode[]>(() => loadClip());
     const [notes, setNotes] = useState<Record<string, string>>(() => loadNotes());
@@ -268,7 +294,10 @@ export default function App() {
         catch (error) { return { items: [] as XingMessage[], error: error instanceof Error ? error.message : '无法读取本地文章库' }; }
     });
     const [messages, setMessages] = useState(messageLibrary.items);
-    const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
+    const [activeMessageId, setActiveMessageId] = useState<string>(() => {
+        try { return window.localStorage.getItem(ACTIVE_MESSAGE_KEY) ?? crypto.randomUUID(); }
+        catch { return crypto.randomUUID(); }
+    });
     const [shareOpen, setShareOpen] = useState(false);
     const [shareText, setShareText] = useState('');
     const [shareError, setShareError] = useState<string | null>(null);
@@ -280,9 +309,12 @@ export default function App() {
     const [canUndo, setCanUndo] = useState(false);
     const [canRedo, setCanRedo] = useState(false);
     const dslEditorRef = useRef<DslEditorHandle>(null);
-    const [dslError, setDslError] = useState<DslError | null>(null);
+    const [dslError, setDslError] = useState<DslError | null>(() => {
+        try { parseDsl(dsl, dictionary); return null; }
+        catch (error) { return error instanceof DslError ? error : new DslError(String(error)); }
+    });
     const [incomplete, setIncomplete] = useState(
-        () => !(loadStoredRows() ?? initialRows()).every((row) => row.every(isCompleteCell)),
+        () => !rows.every((row) => row.every(isCompleteCell)),
     );
     const [themeName, setThemeName] = useState<ThemeName>('ink');
     const [renderSettings, setRenderSettings] = useState(() => loadRenderSettings({ stroke: THEMES.ink.fg, background: THEMES.ink.bg }));
@@ -296,12 +328,8 @@ export default function App() {
 
     /* ---------- 自动保存到浏览器 ---------- */
     useEffect(() => {
-        const timer = window.setTimeout(() => {
-            saveRows(rows);
-            setSaved(true);
-            window.setTimeout(() => setSaved(false), 1200);
-        }, 250);
-        return () => window.clearTimeout(timer);
+        saveRows(rows);
+        setSaved(true);
     }, [rows]);
 
     useEffect(() => {
@@ -1212,31 +1240,35 @@ export default function App() {
         }
     }, [rows, clip, pushHistory]);
 
-    const persistMessages = (next: XingMessage[]): boolean => {
+    const persistMessages = useCallback((next: XingMessage[]): boolean => {
         if (messageLibrary.error) { setMessageError(messageLibrary.error); return false; }
         try {
             writeMessages(window.localStorage, next);
             setMessages(next);
             setMessageError(null);
             return true;
-        } catch { setMessageError('无法保存文章库：浏览器存储不可用或空间不足，请导出备份后重试'); return false; }
-    };
-    const saveMessage = (copy = false) => {
-        try {
-            if (incomplete) throw new Error('请先填完纸面上未完成的构件，再保存文章');
-            const content = validateMessageDsl(dsl, dictionary);
-            const current = copy ? undefined : messages.find(item => item.id === activeMessageId);
-            const now = new Date().toISOString();
-            const item: XingMessage = { id: current?.id ?? crypto.randomUUID(), dsl: content, createdAt: current?.createdAt ?? now, updatedAt: now };
-            const next = current ? messages.map(value => value.id === current.id ? item : value) : [...messages, item];
-            if (persistMessages(next)) setActiveMessageId(item.id);
-        } catch (error) { setMessageError(error instanceof Error ? error.message : '无法保存文章'); }
-    };
+        } catch { setMessageError('无法自动保存文章：浏览器存储不可用或空间不足，请导出备份后重试'); return false; }
+    }, [messageLibrary.error]);
+
+    // 每次编辑即写入文章库；连同源码和未完成构件一起保存。
+    useEffect(() => {
+        try { window.localStorage.setItem(ACTIVE_MESSAGE_KEY, activeMessageId); }
+        catch { setMessageError('无法保存当前文章标识，请导出备份'); return; }
+        if (!messages.some(item => item.id === activeMessageId) && dsl.trim() === '|'
+            && rows.length === 1 && rows[0].length === 1 && rows[0][0].kind === 'empty') return;
+        const next = updateMessageDraft(messages, activeMessageId, dsl, rows);
+        if (next !== messages) persistMessages(next);
+    }, [rows, dsl, activeMessageId, messages, persistMessages]);
+
     const openMessage = (item: XingMessage) => {
         try {
-            const next = rowsFromDsl(item.dsl);
-            pushHistory({ rows, clip });
+            const next = item.draftRows ?? rowsFromDsl(item.dsl);
+            historyRef.current = { past: [], future: [] };
+            syncHistoryFlags();
             applySnapshot(normalizeGrid(next));
+            setDsl(item.dsl);
+            try { parseDsl(item.dsl, dictionary); }
+            catch (error) { setDslError(error instanceof DslError ? error : new DslError(String(error))); }
             setSelection({ row: 0, col: 0, path: [] });
             setActiveMessageId(item.id);
             setMessageError(null);
@@ -1244,19 +1276,15 @@ export default function App() {
         } catch (error) { setMessageError(error instanceof Error ? error.message : '无法打开文章'); }
     };
     const newMessage = () => {
-        pushHistory({ rows, clip });
+        historyRef.current = { past: [], future: [] };
+        syncHistoryFlags();
         applySnapshot(initialRows());
+        setDsl(DEFAULT_DSL);
         setSelection({ row: 0, col: 0, path: [] });
-        setActiveMessageId(null);
+        setActiveMessageId(crypto.randomUUID());
         setMessageError(null);
         setLibraryOpen(false);
     };
-    const activeMessage = messages.find(item => item.id === activeMessageId);
-    const messageDirty = (() => {
-        if (!activeMessage || incomplete || dslError) return true;
-        try { return validateMessageDsl(dsl, dictionary) !== activeMessage.dsl; } catch { return true; }
-    })();
-
     const formatDsl = useCallback(() => {
         try {
             const next = rowsFromDsl(dsl);
@@ -1292,42 +1320,23 @@ export default function App() {
         URL.revokeObjectURL(url);
     };
 
-    const exportSentence = useCallback(
-        (format: 'svg' | 'png') => {
-            const shapes = rows.map((row) =>
-                row.map((cell) => layoutSentenceCell(cell, dictionary).shape),
-            );
-            const svg = sentenceToSvg(shapes, {
-                cell: 256,
-                padding: 40,
-                ...renderSettings,
-            });
-
-            if (format === 'svg') {
-                saveBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), 'xing-sentence.svg');
-                return;
-            }
-
-            const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-            const image = new Image();
-            image.onload = () => {
-                const canvas = document.createElement('canvas');
-                canvas.width = image.width || 1024;
-                canvas.height = image.height || 768;
-                const context = canvas.getContext('2d');
-                if (context !== null) {
-                    context.drawImage(image, 0, 0);
-                    canvas.toBlob((png) => {
-                        if (png !== null) saveBlob(png, 'xing-sentence.png');
-                    }, 'image/png');
-                }
-                URL.revokeObjectURL(url);
-            };
-            image.onerror = () => URL.revokeObjectURL(url);
-            image.src = url;
-        },
-        [rows, renderSettings],
-    );
+    const [imageBusy, setImageBusy] = useState(false);
+    const [imageStatus, setImageStatus] = useState<{ error: boolean; text: string } | null>(null);
+    const exportSentence = useCallback(async (format: 'svg' | 'png' | 'copy') => {
+        setImageBusy(true);
+        setImageStatus(null);
+        try {
+            const shapes = rows.map(row => row.map(cell => layoutSentenceCell(cell, dictionary).shape));
+            const svg = sentenceToSvg(shapes, { cell: 256, padding: 40, ...renderSettings });
+            if (format === 'svg') saveBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), 'xing-sentence.svg');
+            else if (format === 'copy') {
+                await copyPng(svg);
+                setImageStatus({ error: false, text: '图片已复制，可直接粘贴' });
+            } else saveBlob(await svgToPng(svg), 'xing-sentence.png');
+        } catch (error) {
+            setImageStatus({ error: true, text: error instanceof Error ? error.message : '图片操作失败，请重试' });
+        } finally { setImageBusy(false); }
+    }, [rows, renderSettings]);
 
     const copyDsl = useCallback(async (spoiler = false) => {
         try {
@@ -1335,7 +1344,7 @@ export default function App() {
             const text = spoiler ? encodeSpoilerDsl(dsl) : dsl;
             if (!navigator.clipboard) throw new Error('当前浏览器无法访问剪贴板，请在本机或 HTTPS 下使用');
             await navigator.clipboard.writeText(text);
-            setCopyStatus(spoiler ? '已复制防剧透分享码' : '已复制 DSL');
+            setCopyStatus(spoiler ? '已复制防剧透分享码' : '已复制 XCL');
         } catch (error) {
             setCopyStatus(error instanceof Error ? error.message : String(error));
         }
@@ -1401,7 +1410,7 @@ export default function App() {
                             <div className="app-title">林芸的兴语渲染器</div>
                             <div className="app-subtitle">
                                 图形化拼字的兴语编辑器
-                                {saved ? ' · 已自动保存' : ''}
+                                <span className="save-indicator" role="status"><CheckCircleOutlined /> {messageError ? '保存失败' : saved ? '已自动保存' : '自动保存'}</span>
                             </div>
                         </div>
                         <Space className="header-actions" wrap>
@@ -1412,65 +1421,39 @@ export default function App() {
                                     setMobilePanel('editor');
                                 }}
                                 options={[
-                                    { label: '编辑', value: 'edit' },
-                                    { label: '渲染', value: 'render' },
+                                    { label: <><FormOutlined /> 编辑</>, value: 'edit' },
+                                    { label: <><FileImageOutlined /> 渲染</>, value: 'render' },
                                 ]}
                             />
                             <Button icon={<EditOutlined />} onClick={() => setHwOpen(true)}>
                                 手写搜索
                             </Button>
-                            <Button onClick={() => setLibraryOpen(true)}>文章库{activeMessage && messageDirty ? ' · 未保存' : ''}</Button>
-                            <Button onClick={() => setUnitsOpen(true)}>单位 / 进制换算</Button>
+                            <Button icon={<FolderOpenOutlined />} onClick={() => setLibraryOpen(true)}>文章库</Button>
+                            <Button icon={<CalculatorOutlined />} onClick={() => setUnitsOpen(true)}>单位 / 进制换算</Button>
                             <Tooltip title="支持哪些写法？">
                                 <Button
                                     icon={<QuestionCircleOutlined />}
                                     onClick={() => setHelpOpen(true)}
                                 >
-                                    DSL 说明
+                                    XCL 说明
                                 </Button>
                             </Tooltip>
-                            <Popconfirm
-                                title="重置所有？"
-                                okText="确认"
-                                cancelText="取消"
-                                onConfirm={() => {
-                                    window.localStorage.removeItem(STORAGE_KEY);
-                                    pushHistory({ rows, clip });
-                                    const fresh = initialRows();
-                                    setRows(fresh);
-                                    setDsl(rowsToDsl(fresh));
-                                    setSelection({ row: 0, col: 0, path: [] });
-                                    setClipWithHistory([])
-                                    setDslError(null);
-                                    setIncomplete(false);
-                                }}
-                            >
-                                <Button icon={<ReloadOutlined />}>
-                                    重置
-                                </Button>
-                            </Popconfirm>
-                            <Popconfirm
-                                title="清空书写板？"
-                                okText="清空"
-                                cancelText="取消"
-                                onConfirm={() => {
-                                    const fresh: EditorNode[][] = [[{ kind: 'empty' }]];
-                                    pushHistory({ rows, clip });
-                                    setRows(fresh);
-                                    setDsl(rowsToDsl(fresh));
-                                    setSelection({ row: 0, col: 0, path: [] });
-                                    setDslError(null);
-                                    setIncomplete(false);
-                                }}
-                            >
-                                <Button icon={<ClearOutlined />}>清空书写板</Button>
-                            </Popconfirm>
-                            <Button icon={<ReloadOutlined />} onClick={randomWord}>
-                                随机一字
-                            </Button>
+                            <Dropdown menu={{ items: [
+                                { key: 'random', icon: <ReloadOutlined />, label: '随机一字', onClick: randomWord },
+                                { type: 'divider' },
+                                { key: 'clear', icon: <ClearOutlined />, label: '清空书写板', danger: true, onClick: () => {
+                                    pushHistory({ rows, clip }); applySnapshot(initialRows()); setDsl(DEFAULT_DSL);
+                                } },
+                                { key: 'reset', icon: <ReloadOutlined />, label: '重置书写板和剪切板', danger: true, onClick: () => {
+                                    pushHistory({ rows, clip }); applySnapshot(initialRows(), []); setDsl(DEFAULT_DSL);
+                                } },
+                            ] }} trigger={['click']}>
+                                <Button icon={<MoreOutlined />} aria-label="更多工具" title="更多工具" />
+                            </Dropdown>
                         </Space>
                     </header>
 
+                    {messageError && <Alert showIcon type="error" title={messageError} />}
                     <main className="app-grid" data-mobile-panel={mobilePanel}>
                         <section className="col col-left">
                             <Palette
@@ -1486,8 +1469,8 @@ export default function App() {
                             {view === 'edit' ? (
                                 <div className="panel">
                                     <div className="panel-title">
-                                        <span>
-                                            编辑
+                                        <span className="panel-heading">
+                                            <FormOutlined /> 编辑
                                             <Text type="secondary" style={{ fontSize: 12 }}>
                                                 {' '}
                                                 · {rowsCount} 行 {cellsCount} 格
@@ -1513,7 +1496,7 @@ export default function App() {
                                                 重做
                                             </Button>
                                             <Button size="small" icon={<CopyOutlined />} onClick={() => void copyDsl()}>
-                                                复制 DSL
+                                                复制 XCL
                                             </Button>
                                             <Button
                                                 size="small"
@@ -1632,16 +1615,16 @@ export default function App() {
                                                 <Button size="small" icon={<CopyOutlined />} onClick={() => copyToClipboard(selectedSubNode)}>
                                                     复制选中
                                                 </Button>
-                                                <Button size="small" disabled={selection.col === 0} onClick={() => handleMoveCellTo(selection, selection.row, selection.col - 1)}>
+                                                <Button size="small" icon={<ArrowLeftOutlined />} disabled={selection.col === 0} onClick={() => handleMoveCellTo(selection, selection.row, selection.col - 1)}>
                                                     前移
                                                 </Button>
-                                                <Button size="small" disabled={selection.col >= (rows[selection.row]?.length ?? 0) - 1} onClick={() => handleMoveCellTo(selection, selection.row, selection.col + 2)}>
+                                                <Button size="small" icon={<ArrowRightOutlined />} disabled={selection.col >= (rows[selection.row]?.length ?? 0) - 1} onClick={() => handleMoveCellTo(selection, selection.row, selection.col + 2)}>
                                                     后移
                                                 </Button>
-                                                <Button size="small" onClick={unwrapAt}>
+                                                <Button size="small" icon={<AppstoreOutlined />} onClick={unwrapAt}>
                                                     解包
                                                 </Button>
-                                                <Button size="small" danger onClick={clearAt}>
+                                                <Button size="small" icon={<ClearOutlined />} danger onClick={clearAt}>
                                                     清除
                                                 </Button>
                                             </Space>
@@ -1651,11 +1634,8 @@ export default function App() {
                             ) : (
                                 <div className="panel">
                                     <div className="panel-title">
-                                        <span>渲染</span>
+                                        <span className="panel-heading"><FileImageOutlined /> 渲染</span>
                                         <Space wrap>
-                                            <Text type="secondary" style={{ fontSize: 12 }}>
-                                                点任意一格回到编辑并选中它
-                                            </Text>
                                             <Segmented
                                                 size="small"
                                                 value={themeName}
@@ -1672,19 +1652,25 @@ export default function App() {
                                             <Button
                                                 size="small"
                                                 icon={<DownloadOutlined />}
-                                                onClick={() => exportSentence('svg')}
+                                                disabled={imageBusy}
+                                                onClick={() => void exportSentence('svg')}
                                             >
                                                 导出 SVG
                                             </Button>
                                             <Button
                                                 size="small"
                                                 icon={<DownloadOutlined />}
-                                                onClick={() => exportSentence('png')}
+                                                disabled={imageBusy}
+                                                onClick={() => void exportSentence('png')}
                                             >
                                                 导出 PNG
                                             </Button>
+                                            <Button size="small" type="primary" icon={<CopyOutlined />} loading={imageBusy}
+                                                onClick={() => void exportSentence('copy')}>复制图片</Button>
                                         </Space>
                                     </div>
+                                    {imageStatus && <Alert showIcon closable onClose={() => setImageStatus(null)}
+                                        type={imageStatus.error ? 'error' : 'success'} title={imageStatus.text} style={{ marginBottom: 10 }} />}
                                     <RenderSettingsPanel value={renderSettings} onChange={setRenderSettings}
                                         defaults={{ stroke: THEMES[themeName].fg, background: THEMES[themeName].bg }} />
                                     {renderSaveError && <Alert type="warning" title="浏览器无法保存渲染参数，当前设置仅在本次页面中有效。" />}
@@ -1707,7 +1693,7 @@ export default function App() {
                             <div className="panel">
                                 <div className="panel-title">
                                     <span>
-                                        剪切板
+                                        <ScissorOutlined /> 剪切板
                                         <Text type="secondary" style={{ fontSize: 12 }}>
                                             {' '}
                                             · {clip.length} 条
@@ -1832,11 +1818,11 @@ export default function App() {
 
                             <div className="panel">
                                 <div className="panel-title">
-                                    <span>DSL</span>
+                                    <span className="panel-heading"><CodeOutlined /> XCL <Tooltip title="Xing Composition Language"><QuestionCircleOutlined /></Tooltip></span>
                                     <Space wrap>
-                                        <Button size="small" onClick={formatDsl} title="Shift+Alt+F">格式化</Button>
-                                        <Button size="small" onClick={() => void copyDsl(true)}>防剧透复制</Button>
-                                        <Button size="small" onClick={() => { setShareOpen(true); setShareError(null); }}>防剧透粘贴</Button>
+                                        <Button size="small" icon={<CodeOutlined />} onClick={formatDsl} title="Shift+Alt+F">格式化</Button>
+                                        <Button size="small" icon={<ShareAltOutlined />} onClick={() => void copyDsl(true)}>防剧透复制</Button>
+                                        <Button size="small" icon={<CopyOutlined />} onClick={() => { setShareOpen(true); setShareError(null); }}>防剧透粘贴</Button>
                                     </Space>
                                     {dslError !== null ? (
                                         <Tag color="red">语法错误</Tag>
@@ -1907,7 +1893,7 @@ export default function App() {
                             ['dictionary', '字典 / 备注'],
                         ] as const).map(([key, label]) => (
                             <button key={key} type="button" aria-pressed={mobilePanel === key}
-                                onClick={() => setMobilePanel(key)}>{label}</button>
+                                onClick={() => setMobilePanel(key)}>{key === 'editor' ? <FormOutlined /> : key === 'palette' ? <AppstoreOutlined /> : <BookOutlined />} {label}</button>
                         ))}
                     </nav>
                     <WordDrawer
@@ -1934,10 +1920,10 @@ export default function App() {
                         {shareError !== null ? <Alert type="error" title={shareError} style={{ marginTop: 8 }} /> : null}
                     </Modal>
                     <MessageLibrary open={libraryOpen} messages={messages} activeId={activeMessageId}
-                        dirty={messageDirty} error={messageError ?? messageLibrary.error}
-                        onClose={() => setLibraryOpen(false)} onSave={saveMessage} onOpen={openMessage} onNew={newMessage}
+                        error={messageError ?? messageLibrary.error}
+                        onClose={() => setLibraryOpen(false)} onOpen={openMessage} onNew={newMessage}
                         onDelete={id => {
-                            if (persistMessages(messages.filter(item => item.id !== id)) && id === activeMessageId) setActiveMessageId(null);
+                            if (persistMessages(messages.filter(item => item.id !== id)) && id === activeMessageId) newMessage();
                         }}
                         onImport={incoming => { persistMessages([...messages, ...incoming]); }} />
                     <UnitConverter open={unitsOpen} onClose={() => setUnitsOpen(false)} />

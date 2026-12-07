@@ -1,0 +1,9 @@
+.panel-heading { display: inline-flex; align-items: center; gap: 8px; }
+.save-indicator { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; color: #a9b59a; }
+.header-actions { justify-content: flex-end; }
+.app-header > :first-child { flex-shrink: 0; }
+.mobile-nav button { display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
+@media (max-width: 700px) {
+    .save-indicator { margin-left: 0; display: flex; margin-top: 4px; }
+    .header-actions { justify-content: flex-start; }
+}

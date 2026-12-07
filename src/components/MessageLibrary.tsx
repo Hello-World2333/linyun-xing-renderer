@@ -1,18 +1,18 @@
 import { useMemo, useRef, useState } from 'react';
-import { Alert, Button, Empty, Modal, Popconfirm, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Empty, Input, Modal, Popconfirm, Space, Tooltip, Typography } from 'antd';
+import { CheckCircleFilled, ClockCircleOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, FileAddOutlined, FolderOpenOutlined, ImportOutlined, SafetyOutlined } from '@ant-design/icons';
 import { dictionary } from '../data';
 import { evalNode, nodeToDsl } from '../xing/dsl';
 import { Glyph } from './Glyph';
 import { exportMessages, importMessages, messageTitle, type XingMessage } from '../xing/messages';
+import './MessageLibrary.css';
 
 interface Props {
     open: boolean;
     messages: XingMessage[];
     activeId: string | null;
-    dirty: boolean;
     error: string | null;
     onClose: () => void;
-    onSave: (copy?: boolean) => void;
     onOpen: (item: XingMessage) => void;
     onNew: () => void;
     onDelete: (id: string) => void;
@@ -32,30 +32,34 @@ function MessageTitle({ dsl }: { dsl: string }) {
     const nodes = useMemo(() => {
         try { return messageTitle(dsl, dictionary); } catch { return []; }
     }, [dsl]);
-    return <div style={{ display: 'flex', overflowX: 'auto', minHeight: 40 }} aria-label="文章标题（第一行兴语）" title={nodes.map(nodeToDsl).join(' ')}>
+    return <div className="message-title" aria-label="文章标题（第一行兴语）" title={nodes.map(nodeToDsl).join(' ')}>
         {nodes.map((node, index) => {
             let shape = null;
-            try { shape = evalNode(node, dictionary); } catch { /* 错误存档仍可导出 */ }
+            try { shape = evalNode(node, dictionary); } catch { /* 草稿仍可导出 */ }
             return <Glyph key={index} shape={shape} size={36} style={{ flexShrink: 0 }} />;
         })}
-        {!nodes.length && <Typography.Text type="warning">无法读取标题</Typography.Text>}
+        {!nodes.length && <Typography.Text type="secondary">编辑中的草稿</Typography.Text>}
     </div>;
 }
 
-export function MessageLibrary({ open, messages, activeId, dirty, error, onClose, onSave, onOpen, onNew, onDelete, onImport }: Props) {
+export function MessageLibrary({ open, messages, activeId, error, onClose, onOpen, onNew, onDelete, onImport }: Props) {
     const fileInput = useRef<HTMLInputElement>(null);
     const [importError, setImportError] = useState<string | null>(null);
-    const sorted = useMemo(() => [...messages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [messages]);
-    return <Modal title="文章库" open={open} onCancel={onClose} footer={null} width={760}>
-        <Typography.Paragraph type="secondary">文章保存在当前浏览器。标题取内容第一行的兴语字形；使用 line() 换行。导出备份可转移到其他浏览器。</Typography.Paragraph>
-        <Space wrap style={{ marginBottom: 16 }}>
-            <Button type="primary" onClick={() => onSave()}>保存当前文章</Button>
-            {activeId && <Button onClick={() => onSave(true)}>另存为新文章</Button>}
-            <Popconfirm title="新建空白文章？" description="请先保存当前书写板中的改动。" onConfirm={onNew} okText="新建" cancelText="取消"><Button>新建文章</Button></Popconfirm>
-            <Button onClick={() => fileInput.current?.click()}>导入文章</Button>
-            <Button disabled={!messages.length} onClick={() => download(exportMessages(messages), 'xing-messages.json', 'application/json')}>导出全部</Button>
-        </Space>
-        <input hidden ref={fileInput} type="file" multiple accept=".json,.dsl,.txt,text/plain,application/json" aria-label="导入文章文件" onChange={event => {
+    const [query, setQuery] = useState('');
+    const sorted = useMemo(() => [...messages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .filter(item => item.dsl.toLowerCase().includes(query.trim().toLowerCase())), [messages, query]);
+    return <Modal title={<Space><FolderOpenOutlined />文章库 <Typography.Text type="secondary">{messages.length} 篇</Typography.Text></Space>}
+        open={open} onCancel={onClose} footer={null} width={760}>
+        <div className="library-toolbar">
+            <Button type="primary" icon={<FileAddOutlined />} onClick={onNew} disabled={!!error}>新建文章</Button>
+            <Space wrap>
+                <Button icon={<ImportOutlined />} onClick={() => fileInput.current?.click()}>导入</Button>
+                <Button icon={<DownloadOutlined />} disabled={!messages.length} onClick={() => download(exportMessages(messages), 'xing-messages.json', 'application/json')}>备份全部</Button>
+            </Space>
+        </div>
+        <div className="library-status"><SafetyOutlined /><span>自动保存在此浏览器 · 首行字形作为标题</span><Tooltip title="导出备份可转移到其他浏览器，并保留未完成草稿。"><DownloadOutlined /></Tooltip></div>
+        <Input.Search aria-label="搜索文章 XCL" placeholder="搜索文章 XCL…" allowClear value={query} onChange={event => setQuery(event.target.value)} style={{ marginBottom: 12 }} />
+        <input hidden ref={fileInput} type="file" multiple accept=".json,.xcl,.dsl,.txt,text/plain,application/json" aria-label="导入文章文件" onChange={event => {
             const files = Array.from(event.target.files ?? []);
             event.target.value = '';
             void Promise.all(files.map(file => file.text().then(text => importMessages(text, dictionary))))
@@ -63,16 +67,26 @@ export function MessageLibrary({ open, messages, activeId, dirty, error, onClose
                 .catch(reason => setImportError(reason instanceof Error ? reason.message : '无法读取文章文件'));
         }} />
         {(error || importError) && <Alert showIcon type="error" title={error || importError} style={{ marginBottom: 12 }} />}
-        {activeId && <Typography.Paragraph type="secondary">{dirty ? '当前文章有未保存的改动' : '当前文章已保存'}</Typography.Paragraph>}
-        {!sorted.length ? <Empty description="还没有文章，保存当前书写板或导入 DSL 文件即可开始" /> : <div style={{ maxHeight: '55vh', overflowY: 'auto' }}>
-            {sorted.map(item => <article key={item.id} style={{ borderTop: '1px solid #ffffff20', padding: '12px 0' }}>
-                <MessageTitle dsl={item.dsl} />
-                <Space wrap style={{ marginTop: 6 }}>
-                    {item.id === activeId && <Tag color="gold">当前文章</Tag>}
-                    <Typography.Text type="secondary">{new Date(item.updatedAt).toLocaleString()}</Typography.Text>
-                    <Popconfirm title="打开这篇文章？" description="会替换当前书写板，请先保存改动。" okText="打开" cancelText="取消" onConfirm={() => onOpen(item)}><Button size="small">打开</Button></Popconfirm>
-                    <Button size="small" onClick={() => download(item.dsl, `xing-message-${item.id.slice(0, 8)}.dsl`, 'text/plain')}>导出 DSL</Button>
-                    <Popconfirm title="删除这篇本地文章？" okText="删除" cancelText="取消" onConfirm={() => onDelete(item.id)}><Button size="small" danger>删除</Button></Popconfirm>
+        {!sorted.length ? <Empty description={query ? '没有匹配的文章' : '开始书写即可自动收录，也可以导入 XCL 文件'} /> : <div className="message-list">
+            {sorted.map(item => <article key={item.id} className={`message-item${item.id === activeId ? ' is-active' : ''}`}>
+                <Tooltip title={item.id === activeId ? '当前文章' : '打开文章'}>
+                    <span className="message-state" aria-label={item.id === activeId ? '当前文章' : '已保存文章'}>
+                        {item.id === activeId ? <CheckCircleFilled /> : <FolderOpenOutlined />}
+                    </span>
+                </Tooltip>
+                <button type="button" className="message-open" aria-label={item.id === activeId ? '继续编辑当前文章' : '打开文章'} onClick={() => onOpen(item)} disabled={!!error}>
+                    <MessageTitle dsl={item.dsl} />
+                    <span className="message-time"><ClockCircleOutlined /> {new Date(item.updatedAt).toLocaleString()}</span>
+                </button>
+                <Space className="message-actions" size={2}>
+                    <Tooltip title="复制为新文章"><Button type="text" icon={<CopyOutlined />} aria-label="复制为新文章" disabled={!!error} onClick={() => {
+                        const now = new Date().toISOString();
+                        onImport([{ ...item, id: crypto.randomUUID(), createdAt: now, updatedAt: now }]);
+                    }} /></Tooltip>
+                    <Tooltip title="导出 XCL"><Button type="text" icon={<DownloadOutlined />} aria-label="导出 XCL" onClick={() => download(item.dsl, `xing-message-${item.id.slice(0, 8)}.xcl`, 'text/plain')} /></Tooltip>
+                    <Popconfirm title="删除这篇本地文章？" okText="删除" cancelText="取消" onConfirm={() => onDelete(item.id)}>
+                        <Button type="text" danger icon={<DeleteOutlined />} aria-label="删除文章" title="删除文章" />
+                    </Popconfirm>
                 </Space>
             </article>)}
         </div>}
