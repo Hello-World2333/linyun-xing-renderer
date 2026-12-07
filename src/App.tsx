@@ -1090,7 +1090,7 @@ export default function App() {
         selectedBin === null
             ? []
             : selectedBin.op === 'lr' || selectedBin.op === 'ud'
-              ? ['eq', 'first', 'second', 'spaced', 'tight', 'tighter']
+              ? ['eq', 'first', 'second', 'spaced', 'tighter', 'tight']
               : (['oi', 'ou', 'od', 'ol', 'or', 'our', 'oul', 'odr', 'odl'] as BinOp[]).includes(
                     selectedBin.op,
                 )
