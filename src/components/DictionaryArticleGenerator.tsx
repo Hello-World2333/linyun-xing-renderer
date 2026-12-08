@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Alert, Collapse, Empty, Input, Modal, Segmented, Select, Tag, Typography } from 'antd';
+import { Alert, Button, Collapse, Empty, Input, Modal, Segmented, Select, Tag, Typography } from 'antd';
 import { dictionary, WORDS } from '../data';
 import { DICTIONARY_ARTICLE_TYPES, generateDictionaryArticle } from '../xing/dictionaryArticles';
 import { isSingleGlyph, parseDsl } from '../xing/dsl';
@@ -10,7 +10,10 @@ import { Glyph, WordGlyph } from './Glyph';
 export interface DictionaryArticleGeneratorProps {
     open: boolean;
     onClose: () => void;
+    /** 将生成的条目覆盖到当前文章。 */
     onGenerate: (dsl: string) => void;
+    /** 将生成的条目另存为新文章。 */
+    onSaveAs: (dsl: string) => void;
     initialDsl: string | null;
     notes: Record<string, string>;
 }
@@ -19,6 +22,7 @@ export function DictionaryArticleGenerator({
     open,
     onClose,
     onGenerate,
+    onSaveAs,
     initialDsl,
     notes,
 }: DictionaryArticleGeneratorProps) {
@@ -85,20 +89,25 @@ export function DictionaryArticleGenerator({
         if (hit) setDsl(hit.kind === 'word' ? hit.entry.word : hit.glyph.dsl);
     }
 
+    function applyPreview(onApply: (dsl: string) => void) {
+        if (!preview.dsl || preview.error) return;
+        onApply(preview.dsl);
+        onClose();
+    }
+
+    const previewInvalid = !preview.dsl || Boolean(preview.error);
+
     if (!open) return null;
     return (
         <Modal
             title="快速生成字典条目"
             open={open}
             onCancel={onClose}
-            okText="生成"
-            cancelText="取消"
-            okButtonProps={{ disabled: !preview.dsl || Boolean(preview.error) }}
-            onOk={() => {
-                if (!preview.dsl || preview.error) return;
-                onGenerate(preview.dsl);
-                onClose();
-            }}
+            footer={[
+                <Button key="cancel" onClick={onClose}>取消</Button>,
+                <Button key="save-as" disabled={previewInvalid} onClick={() => applyPreview(onSaveAs)}>另存为</Button>,
+                <Button key="overwrite" type="primary" disabled={previewInvalid} onClick={() => applyPreview(onGenerate)}>覆盖到当前文章</Button>,
+            ]}
             width={720}
         >
             <div style={{ display: 'grid', gap: 12 }}>
@@ -220,6 +229,7 @@ export function DictionaryArticleGenerator({
                     style={{ width: '100%' }}
                 />
                 {preview.error && <Alert type="error" showIcon title={preview.error} />}
+                <Typography.Text type="secondary">“覆盖到当前文章”将替换当前文章内容；“另存为”将新建文章。</Typography.Text>
                 <label htmlFor="dictionary-article-preview">预览 XCL</label>
                 <Input.TextArea
                     id="dictionary-article-preview"
