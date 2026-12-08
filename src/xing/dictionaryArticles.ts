@@ -1,4 +1,4 @@
-import type { Dictionary } from './dictionary';
+import type { Dictionary, WordEntry } from './dictionary';
 import { isSingleGlyph, nodeKey, nodeToDsl, parseDsl, type Node } from './dsl';
 import { evaluateUserNode } from './glyphValidation';
 
@@ -99,7 +99,7 @@ export function inspectDictionaryArticle(dsl: string, dictionary: Dictionary): D
             if (actual.length !== expected.length || !actual.every((node, index) => same(node, expected[index]))) throw new ArticleFormatError('组成部分行与字形结构不符', hint);
             bodyStart++;
         }
-        if (!rows[bodyStart] || rows[bodyStart].length !== 0) throw new ArticleFormatError('正文前缺少空行', `第 ${bodyStart + 1} 行应为空行：在上一行末尾使用 line() line()，再开始正文。`);
+        if (!rows[bodyStart] || !rows[bodyStart].every(node => node.kind === 'blank')) throw new ArticleFormatError('正文前缺少空行', `第 ${bodyStart + 1} 行应为空行（可包含任意数量的 |）：在上一行末尾使用 line() line() 或 line() | line()，再开始正文。`);
         const body = rows.slice(bodyStart + 1);
         if (!body.some(row => row.some(node => node.kind !== 'blank'))) throw new ArticleFormatError('缺少正文', `第 ${bodyStart + 2} 行起填写正文，例如：${x} de symbol`);
         for (const row of rows) for (const node of row) if (node.kind !== 'blank') evaluateUserNode(node, dictionary);
@@ -110,6 +110,24 @@ export function inspectDictionaryArticle(dsl: string, dictionary: Dictionary): D
             expected: error instanceof ArticleFormatError ? error.expected : `请使用合法 XCL：${nodeToDsl(title[0])} line() 词性行 line() 组成部分行 line() line() 正文。`,
         };
     }
+}
+
+/** 内置释义中的分号是游戏换行；含非 XCL 标注的原文仍由界面保留。 */
+export function builtInDictionaryArticle(entry: WordEntry, dictionary: Dictionary): DictionaryArticle {
+    const glyph: Node = { kind: 'word', word: entry.word };
+    const types = entry.type.split(/\s+/u).filter(Boolean);
+    let body: Node[][] = [];
+    try {
+        // 游戏用 <词名> 标记被解释的词，例如 <de>、<ness>；尖括号不是字形。
+        const meaning = entry.en.replace(/<([A-Za-z0-9_.]+)>/gu, '$1').replaceAll(';', ' line() ');
+        body = splitLines(parseDsl(meaning, dictionary));
+    }
+    catch { /* Some original meanings contain literal annotations rather than Xing words. */ }
+    return {
+        glyph, key: nodeKey(glyph, dictionary), types,
+        typeLabel: types.map(type => DICTIONARY_ARTICLE_TYPES.find(item => item.value === type)?.label ?? type).join('、'),
+        components: articleComponents(glyph, dictionary), body,
+    };
 }
 
 /** 同一字形有多篇合法文章时，采用最近修改的一篇。 */

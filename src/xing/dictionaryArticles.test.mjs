@@ -12,7 +12,7 @@ function load(url) {
     return result;
 }
 const { Dictionary } = await import(load(new URL('./dictionary.ts', import.meta.url)));
-const { generateDictionaryArticle, inspectDictionaryArticle, dictionaryArticleIndex, DICTIONARY_ARTICLE_TYPES } = await import(load(new URL('./dictionaryArticles.ts', import.meta.url)));
+const { generateDictionaryArticle, inspectDictionaryArticle, dictionaryArticleIndex, DICTIONARY_ARTICLE_TYPES, builtInDictionaryArticle } = await import(load(new URL('./dictionaryArticles.ts', import.meta.url)));
 const { canonicalWordName } = await import(load(new URL('./wordNames.ts', import.meta.url)));
 const dictionary = new Dictionary(JSON.parse(readFileSync(new URL('../data/words.json', import.meta.url), 'utf8')).map(entry => ({ ...entry, word: canonicalWordName(entry.word), c1: ['s', 'solid'].includes(entry.struct) ? entry.c1 : canonicalWordName(entry.c1), c2: canonicalWordName(entry.c2) })));
 
@@ -49,6 +49,22 @@ test('format diagnostics distinguish missing lines and provide exact expected co
     assert.equal(noType.warning, '缺少词性行');
     assert.match(noType.expected, /bubble be 类型/);
     assert.equal(DICTIONARY_ARTICLE_TYPES.find(item => item.value === 'token').label, '不是词');
+});
+test('blank separator accepts any number of blank cells without changing source', () => {
+    const original = generateDictionaryArticle('bubble', 'noun', dictionary);
+    for (const blanks of ['', '|', '| |', Array(30).fill('|').join(' ')]) {
+        const dsl = original.replace('line()\n line()', `line()\n${blanks} line()`);
+        assert.ok(inspectDictionaryArticle(dsl, dictionary).article, blanks);
+    }
+    assert.ok(inspectDictionaryArticle(original.replace('line()\n line()', 'line()\n| head | line()'), dictionary).warning);
+});
+test('built-in descriptions expose original type, components and Xing meaning', () => {
+    const article = builtInDictionaryArticle(dictionary.get('bubble'), dictionary);
+    assert.equal(article.typeLabel, '名词');
+    assert.deepEqual(article.components.map(node => node.word), ['circle', 'air']);
+    assert.deepEqual(article.body[0].map(node => node.word), ['gas', 'circle', 'object', 'in', 'water']);
+    assert.deepEqual(builtInDictionaryArticle(dictionary.get('de'), dictionary).body[0].map(node => node.word), ['de', 'modify', 'prevword', 'into', 'adj']);
+    assert.deepEqual(builtInDictionaryArticle(dictionary.get('ness'), dictionary).body[0].map(node => node.word), ['ness', 'modify', 'prevword', 'into', 'noun']);
 });
 test('latest valid article wins and an invalid article never supplies data', () => {
     const dsl = generateDictionaryArticle('lr(water head)', 'noun', dictionary);

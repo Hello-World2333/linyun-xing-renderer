@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Alert,
     Button,
@@ -15,7 +15,9 @@ import {
 } from 'antd';
 import { ApartmentOutlined, BookOutlined, CodeOutlined, DownloadOutlined, EditOutlined, InfoCircleOutlined, PlusOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
 import { dictionary, WORDS } from '../data';
-import type { Node } from '../xing/dsl';
+import { nodeKey, type Node } from '../xing/dsl';
+import { builtInDictionaryArticle } from '../xing/dictionaryArticles';
+import { DictionaryArticleData, DictionaryArticlesContext } from './DictionaryArticleData';
 import type { Shape } from '../xing/geometry';
 import type { WordEntry } from '../xing/dictionary';
 import { WordGlyph } from './Glyph';
@@ -129,7 +131,11 @@ export function DictionaryPanel({
         () => query.trim() ? searchGlyphs(query, WORDS, notedGlyphs, notes, 40) : [],
         [query, notedGlyphs, notes],
     );
+    const articles = useContext(DictionaryArticlesContext);
     const exact = match?.exact[0];
+    const exactArticle = useMemo(() => exact
+        ? articles.get(nodeKey({ kind: 'word', word: exact.word }, dictionary)) ?? builtInDictionaryArticle(exact, dictionary)
+        : null, [exact, articles]);
     const notedMatches = match?.noted ?? [];
     const resultCount = results.length;
     const wordCount = results.filter(hit => hit.kind === 'word').length;
@@ -165,6 +171,7 @@ export function DictionaryPanel({
                                 <WordGlyph key={`${exact.word}`} word={exact.word} size={116} background="#0d0d10" />
                                 <div className="exact-title">{exact.zh}</div>
                                 <div className="exact-gloss">{exact.gloss}</div>
+                                {exactArticle && <DictionaryArticleData article={exactArticle} fallbackBody={exact.en} />}
                                 {notes[exact.word] !== undefined && notes[exact.word] !== '' ? (
                                     <div className="exact-note">✎ {notes[exact.word]}</div>
                                 ) : null}
