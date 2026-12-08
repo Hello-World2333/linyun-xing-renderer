@@ -16,7 +16,7 @@ export interface XingMessage {
 
 export function updateMessageDraft(messages: XingMessage[], id: string, dsl: string, rows: EditorNode[][], now = new Date().toISOString()): XingMessage[] {
     const current = messages.find(item => item.id === id);
-    if (current?.dsl === dsl && JSON.stringify(current.draftRows) === JSON.stringify(rows)) return messages;
+    if (current?.dsl === dsl && (current.draftRows === rows || JSON.stringify(current.draftRows) === JSON.stringify(rows))) return messages;
     const item: XingMessage = { id, dsl, draftRows: rows, createdAt: current?.createdAt ?? now, updatedAt: now };
     return current ? messages.map(value => value.id === id ? item : value) : [...messages, item];
 }

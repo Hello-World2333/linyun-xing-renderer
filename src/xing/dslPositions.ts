@@ -33,8 +33,7 @@ export function dslCellSpans(text: string): DslCellSpan[] {
     return spans;
 }
 
-export function dslCellAt(text: string, cursor: number): { row: number; col: number } | null {
-    const spans = dslCellSpans(text);
+export function dslCellAt(text: string, cursor: number, spans = dslCellSpans(text)): { row: number; col: number } | null {
     // 半开区间确保无空白邻接边界归属后一个表达式。
     const span = spans.find((item) => cursor >= item.from && cursor < item.to)
         ?? spans.find((item) => cursor === item.to && /\s/.test(text[cursor] ?? ''))

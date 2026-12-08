@@ -12,7 +12,7 @@ function load(url) {
     return result;
 }
 const { Dictionary } = await import(load(new URL('./dictionary.ts', import.meta.url)));
-const { generateDictionaryArticle, inspectDictionaryArticle, dictionaryArticleIndex, DICTIONARY_ARTICLE_TYPES, builtInDictionaryArticle } = await import(load(new URL('./dictionaryArticles.ts', import.meta.url)));
+const { generateDictionaryArticle, inspectDictionaryArticle, dictionaryArticleIndex, createDictionaryArticleIndexer, DICTIONARY_ARTICLE_TYPES, builtInDictionaryArticle } = await import(load(new URL('./dictionaryArticles.ts', import.meta.url)));
 const { canonicalWordName } = await import(load(new URL('./wordNames.ts', import.meta.url)));
 const dictionary = new Dictionary(JSON.parse(readFileSync(new URL('../data/words.json', import.meta.url), 'utf8')).map(entry => ({ ...entry, word: canonicalWordName(entry.word), c1: ['s', 'solid'].includes(entry.struct) ? entry.c1 : canonicalWordName(entry.c1), c2: canonicalWordName(entry.c2) })));
 
@@ -71,4 +71,16 @@ test('latest valid article wins and an invalid article never supplies data', () 
     const index = dictionaryArticleIndex([{ dsl, updatedAt: '1' }, { dsl: dsl.replace('be noun', 'be verb'), updatedAt: '2' }, { dsl: 'lr(water head)', updatedAt: '3' }], dictionary);
     assert.equal(index.size, 1);
     assert.deepEqual([...index.values()][0].types, ['verb']);
+});
+test('incremental index reuses unchanged articles and drops removed or invalidated definitions', () => {
+    const index = createDictionaryArticleIndexer(dictionary);
+    const noun = { dsl: generateDictionaryArticle('bubble', 'noun', dictionary), updatedAt: '1' };
+    const verb = { dsl: generateDictionaryArticle('bubble', 'verb', dictionary), updatedAt: '2' };
+    const first = index([noun]);
+    const article = [...first.values()][0];
+    assert.equal(index([{ ...noun }, { dsl: '|', updatedAt: '3' }]), first);
+    assert.equal([...index([noun, verb]).values()][0].types[0], 'verb');
+    assert.equal([...index([noun]).values()][0], article);
+    assert.equal(index([{ ...noun, dsl: 'bubble' }]).size, 0);
+    assert.equal(index([]).size, 0);
 });

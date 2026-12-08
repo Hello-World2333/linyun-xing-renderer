@@ -130,6 +130,26 @@ export function builtInDictionaryArticle(entry: WordEntry, dictionary: Dictionar
     };
 }
 
+/** Keep only the current library's sources; unchanged articles are never reparsed. */
+export function createDictionaryArticleIndexer(dictionary: Dictionary) {
+    let cache = new Map<string, DictionaryArticleInspection | null>();
+    let previous = new Map<string, DictionaryArticle>();
+    return (messages: { dsl: string; updatedAt: string }[]) => {
+        const nextCache = new Map<string, DictionaryArticleInspection | null>();
+        const result = new Map<string, DictionaryArticle>();
+        for (const message of [...messages].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))) {
+            const inspection = nextCache.has(message.dsl) ? nextCache.get(message.dsl)!
+                : cache.has(message.dsl) ? cache.get(message.dsl)!
+                : inspectDictionaryArticle(message.dsl, dictionary);
+            nextCache.set(message.dsl, inspection);
+            if (inspection?.article) result.set(inspection.article.key, inspection.article);
+        }
+        cache = nextCache;
+        if (result.size !== previous.size || [...result].some(([key, article]) => previous.get(key) !== article)) previous = result;
+        return previous;
+    };
+}
+
 /** 同一字形有多篇合法文章时，采用最近修改的一篇。 */
 export function dictionaryArticleIndex(messages: { dsl: string; updatedAt: string }[], dictionary: Dictionary): Map<string, DictionaryArticle> {
     const result = new Map<string, DictionaryArticle>();
