@@ -157,7 +157,7 @@ export function ClipboardEditor({
                             } else select([{ row: 0, col: index }]);
                         }}
                         onDragStartCapture={(event) => {
-                            if (!isSelected || !selected.length) return;
+                            if (!isSelected || selected.length < 2) return;
                             event.stopPropagation();
                             event.dataTransfer.clearData();
                             event.dataTransfer.setData('text/xing-batch', JSON.stringify({ cells: selected, from: 'clip', copy: event.ctrlKey || event.metaKey } satisfies CellBatch));
