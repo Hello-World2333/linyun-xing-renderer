@@ -1,0 +1,26 @@
+.palette-row > .palette-row-text {
+    flex: 1;
+    overflow: hidden;
+}
+
+.palette-row .palette-zh {
+    overflow-wrap: anywhere;
+}
+
+.palette-row .noted-glyph-tag {
+    align-self: flex-start;
+    flex: none;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.palette-row > .open-dictionary-article {
+    flex-shrink: 0;
+}
+
+.entry-card > .open-dictionary-article {
+    max-width: 100%;
+    height: auto;
+    min-height: 24px;
+    white-space: normal;
+}

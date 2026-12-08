@@ -13,7 +13,7 @@ import {
     Tag,
     Typography,
 } from 'antd';
-import { ApartmentOutlined, BookOutlined, CodeOutlined, DownloadOutlined, EditOutlined, InfoCircleOutlined, PlusOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, BookOutlined, CodeOutlined, DownloadOutlined, EditOutlined, PlusOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
 import { dictionary, WORDS } from '../data';
 import { nodeKey, type Node } from '../xing/dsl';
 import { builtInDictionaryArticle } from '../xing/dictionaryArticles';
@@ -23,6 +23,7 @@ import type { WordEntry } from '../xing/dictionary';
 import { WordGlyph } from './Glyph';
 import { getNotedGlyphs, searchGlyphs, type NotedGlyph } from '../xing/notedGlyphs';
 import { NotedGlyphCard } from './NotedGlyphCard';
+import { OpenDictionaryArticleButton } from './OpenDictionaryArticleButton';
 
 const { Text, Paragraph, Title } = Typography;
 
@@ -69,6 +70,7 @@ const EntryCard = memo(function EntryCard({
                     />
                 </div>
             ) : null}
+            <OpenDictionaryArticleButton node={{ kind: 'word', word: entry.word }} onOpenWord={onOpen} />
             <Button
                 size="small"
                 type="link"
@@ -179,9 +181,7 @@ export const DictionaryPanel = memo(function DictionaryPanel({
                                     <Button size="small" type="primary" icon={<PlusOutlined aria-hidden="true" />} title="写到选中格" onClick={() => onUse(exact.word)}>
                                         使用
                                     </Button>
-                                    <Button size="small" icon={<InfoCircleOutlined aria-hidden="true" />} onClick={() => onOpen(exact.word)}>
-                                        查看词条
-                                    </Button>
+                                    <OpenDictionaryArticleButton node={{ kind: 'word', word: exact.word }} onOpenWord={onOpen} />
                                 </Space>
                             </div>
                         ) : null}

@@ -3,11 +3,13 @@ import { Button, Tag } from 'antd';
 import { nodeKey } from '../xing/dsl';
 import { dictionary } from '../data';
 import { DictionaryArticleData, DictionaryArticlesContext } from './DictionaryArticleData';
+import { OpenDictionaryArticleButton } from './OpenDictionaryArticleButton';
+import './DictionaryCards.css';
 import { EditOutlined, PlusOutlined } from '@ant-design/icons';
 import type { NotedGlyph } from '../xing/notedGlyphs';
 import { Glyph } from './Glyph';
 
-/** 备注字形只复用完整 DSL，不作为词条打开详情。 */
+/** 备注字形复用完整 DSL；字典条目通过独立按钮打开。 */
 export function NotedGlyphCard({ glyph, onUseGlyph, variant = 'card' }: {
     glyph: NotedGlyph;
     onUseGlyph: (dsl: string) => void;
@@ -47,8 +49,9 @@ export function NotedGlyphCard({ glyph, onUseGlyph, variant = 'card' }: {
                 <div className={row ? 'palette-zh' : exact ? 'exact-note' : 'entry-card-note'} title={glyph.note}>
                     <EditOutlined aria-hidden="true" /> {glyph.note}
                 </div>
-                {article && <DictionaryArticleData article={article} />}
+                {!row && article && <DictionaryArticleData article={article} />}
             </div>
+            <OpenDictionaryArticleButton node={glyph.node} compact={row} />
             <Button
                 size={row ? 'middle' : 'small'}
                 type={row ? 'default' : exact ? 'primary' : 'link'}

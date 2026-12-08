@@ -6,6 +6,7 @@ import type { WordEntry } from '../xing/dictionary';
 import { WordGlyph } from './Glyph';
 import { getNotedGlyphs, searchGlyphs } from '../xing/notedGlyphs';
 import { NotedGlyphCard } from './NotedGlyphCard';
+import { OpenDictionaryArticleButton } from './OpenDictionaryArticleButton';
 
 interface Props {
     recent: string[];
@@ -45,6 +46,7 @@ const PaletteWordRow = memo(function PaletteWordRow({ entry, active, onSelect, o
                 <span className="palette-zh">{entry.zh}</span>
                 <span className="palette-en">{entry.word}</span>
             </div>
+            <OpenDictionaryArticleButton node={{ kind: 'word', word: entry.word }} onOpenWord={onSelect} compact />
             <Button
                 className="palette-row-use"
                 icon={<PlusOutlined aria-hidden="true" />}
