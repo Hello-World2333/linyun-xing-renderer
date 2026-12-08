@@ -134,6 +134,8 @@ body {
     padding: 4px 6px;
     border-radius: 6px;
     cursor: grab;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 50px;
     border: 1px solid transparent;
 }
 

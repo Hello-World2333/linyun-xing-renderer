@@ -226,14 +226,20 @@ const THEMES = {
 type ThemeName = keyof typeof THEMES;
 type Selection = { row: number; col: number; path: number[] };
 
-function rowsFromDsl(text: string): EditorNode[][] {
+function rowsFromDsl(text: string, previous?: EditorNode[][]): EditorNode[][] {
     const nodes = parseDsl(text, dictionary);
     const rows: EditorNode[][] = [[]];
     for (const node of nodes) {
         if (node.kind === 'line') rows.push([]);
         else rows[rows.length - 1].push(node.kind === 'blank' ? { kind: 'empty' } : fromNode(node));
     }
-    return rows;
+    if (!previous) return rows;
+    return rows.map((row, r) => {
+        const before = previous[r];
+        if (!before) return row;
+        const shared = row.map((cell, c) => before[c] && editorNodeToDsl(before[c]) === editorNodeToDsl(cell) ? before[c] : cell);
+        return shared.length === before.length && shared.every((cell, c) => cell === before[c]) ? before : shared;
+    });
 }
 
 function payloadExpression(payload: DropPayload): EditorNode | null {
@@ -1242,7 +1248,7 @@ export default function App() {
     const handleDslChange = useCallback((value: string, cursor = 0) => {
         setDsl(value);
         try {
-            const next = rowsFromDsl(value);
+            const next = rowsFromDsl(value, rows);
             pushHistory({ rows, clip }, 'dsl');
             setRows(next);
             setSelectedCells([]);
@@ -1271,11 +1277,13 @@ export default function App() {
         if (messageLibrary.error) return;
         try {
             window.localStorage.setItem(ACTIVE_MESSAGE_KEY, activeMessageId);
-            writeMessages(window.localStorage, messages);
+            const emptyDraft = !messages.some(item => item.id === activeMessageId) && dsl.trim() === '|'
+                && rows.length === 1 && rows[0].length === 1 && rows[0][0].kind === 'empty';
+            writeMessages(window.localStorage, emptyDraft ? messages : updateMessageDraft(messages, activeMessageId, dsl, rows));
             setMessageError(null);
             setSaved(true);
         } catch { setMessageError('无法自动保存文章：浏览器存储不可用或空间不足，请导出备份后重试'); }
-    }, [messages, activeMessageId, messageLibrary.error]));
+    }, [messages, activeMessageId, messageLibrary.error, dsl, rows]));
     useEffect(() => {
         if (!messages.some(item => item.id === activeMessageId) && dsl.trim() === '|'
             && rows.length === 1 && rows[0].length === 1 && rows[0][0].kind === 'empty') return;
@@ -1570,9 +1578,9 @@ export default function App() {
                     {articleInspection?.article && <Alert showIcon type="info" style={{ margin: '14px 14px 0' }}
                         title={`字典条目 · ${articleInspection.article.typeLabel}`} />}
                     <main className={`app-grid${view === 'source' ? ' source-workspace' : ''}`} data-mobile-panel={mobilePanel}>
-                        {view !== 'source' && <section className="col col-left">
+                        <section className="col col-left" style={view === 'source' ? { display: 'none' } : undefined}>
                             {palettePanel}
-                        </section>}
+                        </section>
 
                         <section className={`col col-center${view === 'source' ? ' source-columns' : ''}`}>
                             {view === 'edit' ? (
@@ -1901,9 +1909,9 @@ export default function App() {
                             {view === 'source' && renderSaveError && <Alert type="warning" title="浏览器无法保存渲染参数，当前设置仅在本次页面中有效。" />}
                         </section>
 
-                        {view !== 'source' && <section className="col col-right">
+                        <section className="col col-right" style={view === 'source' ? { display: 'none' } : undefined}>
                             {dictionaryPanel}
-                        </section>}
+                        </section>
                     </main>
 
                     {view !== 'source' && <nav className="mobile-nav" aria-label="工作区切换">

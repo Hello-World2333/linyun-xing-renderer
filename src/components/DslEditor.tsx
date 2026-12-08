@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useImperativeHandle, type Ref } from 'react';
+import { flushSync } from 'react-dom';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars, drawSelection } from '@codemirror/view';
 import { bracketMatching, indentOnInput, StreamLanguage, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
@@ -15,6 +16,11 @@ import { getNoteCompletions } from '../xing/notedGlyphs';
 
 const functions = new Set<string>([...BIN_OPS, ...UN_OPS, 'exp', 'line']);
 const modifiers = new Set(Object.keys(MODIFIER_FLAGS));
+const wordOptions = [
+    ...[...functions].map((label) => ({ label, type: 'function', apply: `${label}()`, info: '结构函数' })),
+    ...[...modifiers].map((label) => ({ label, type: 'keyword' })),
+    ...WORDS.map((entry) => ({ label: entry.word, displayLabel: `${entry.word} · ${entry.zh}`, type: 'variable', info: entry.gloss })),
+];
 const language = StreamLanguage.define({
     token(stream) {
         if (stream.eatSpace()) return null;
@@ -70,13 +76,20 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
     const tools = useRef<EditorToolsHandle>(null);
     const callbacks = useRef({ onChange, onFormat, onCursorChange });
     callbacks.current = { onChange, onFormat, onCursorChange };
-    const noteOptions = useMemo(() => getNoteCompletions(notes).map(({ label, dsl, note }) => ({
-        label, displayLabel: `${label} · 备注`, type: 'text', apply: dsl,
-        detail: dsl, info: note,
-    })), [notes]);
+    const noteOptions = useMemo(() => [
+        ...wordOptions,
+        ...getNoteCompletions(notes).map(({ label, dsl, note }) => ({
+            label, displayLabel: `${label} · 备注`, type: 'text', apply: dsl,
+            detail: dsl, info: note,
+        })),
+    ], [notes]);
     const completionOptions = useRef(noteOptions);
     completionOptions.current = noteOptions;
     const external = useRef(false);
+    const hasDiagnostics = useRef(false);
+    const publishedValue = useRef(value);
+    const publishDraft = useRef<() => void>(() => {});
+    const cancelDraft = useRef<() => void>(() => {});
     useImperativeHandle(ref, () => ({
         focus() { view.current?.focus(); },
         toggleTabFocus() { if (view.current) { view.current.focus(); toggleTabFocusMode(view.current); } },
@@ -100,14 +113,37 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
             editor.dispatch(editor.state.replaceSelection(insert), { scrollIntoView: true, userEvent: 'input' });
             editor.focus();
         },
-        format() { callbacks.current.onFormat(); },
+        format() { flushSync(() => publishDraft.current()); callbacks.current.onFormat(); },
     }), []);
     useEffect(() => {
         if (!host.current) return;
+        // Keep React parsing, matching and preview work outside the input transaction.
+        // The editor owns the live document; publish the latest draft after a short pause.
+        let publishTimer: ReturnType<typeof setTimeout> | undefined;
+        let pending = false;
+        const publish = () => {
+            clearTimeout(publishTimer);
+            if (!pending) return;
+            pending = false;
+            const text = editor.state.doc.toString();
+            const cursor = editor.state.selection.main.head;
+            publishedValue.current = text;
+            callbacks.current.onChange(text, cursor);
+            callbacks.current.onCursorChange?.(cursor, text);
+        };
+        publishDraft.current = publish;
+        cancelDraft.current = () => { clearTimeout(publishTimer); pending = false; };
+        const nativeSelection = window.matchMedia('(pointer: coarse)').matches;
         const editor = new EditorView({
             parent: host.current,
             state: EditorState.create({ doc: value, extensions: [
-                lineNumbers(), highlightActiveLine(), highlightSpecialChars(), drawSelection(),
+                lineNumbers(), highlightActiveLine(), highlightSpecialChars(),
+                nativeSelection ? [] : drawSelection(),
+                EditorView.domEventHandlers({
+                    blur: () => { publish(); },
+                    compositionstart: () => { clearTimeout(publishTimer); },
+                    compositionend: () => { publishTimer = setTimeout(publish, 120); },
+                }),
                 history(), indentOnInput(), bracketMatching(), closeBrackets(),
                 search({ top: true, literal: true, createPanel: () => {
                     // Keep CM's search state/highlighter active. React owns the visible tools.
@@ -125,19 +161,21 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
                 autocompletion({ interactionDelay: 0, override: [(context) => {
                     const match = context.matchBefore(/[A-Za-z0-9_.]*/);
                     if (!match || (!context.explicit && match.from === match.to)) return null;
-                    return { from: match.from, options: [
-                        ...[...functions].map((label) => ({ label, type: 'function', apply: `${label}()`, info: '结构函数' })),
-                        ...[...modifiers].map((label) => ({ label, type: 'keyword' })),
-                        ...completionOptions.current,
-                        ...WORDS.map((entry) => ({ label: entry.word, displayLabel: `${entry.word} · ${entry.zh}`, type: 'variable', info: entry.gloss })),
-                    ] };
+                    const options = completionOptions.current;
+                    return { from: match.from, options,
+                        validFor: (text) => options === completionOptions.current && /^[A-Za-z0-9_.]*$/.test(text),
+                    };
                 }] }),
                 keymap.of([
                     { key: 'Ctrl-Enter', run: (editor) => {
                         editor.dispatch(editor.state.replaceSelection('line()\n'), { scrollIntoView: true, userEvent: 'input' });
                         return true;
                     } },
-                    { key: 'Shift-Alt-f', run: () => { callbacks.current.onFormat(); return true; } },
+                    { key: 'Shift-Alt-f', run: () => {
+                        // Leave the current CM transaction before React applies formatted text.
+                        queueMicrotask(() => { flushSync(publish); callbacks.current.onFormat(); });
+                        return true;
+                    } },
                     // Fall through to indentation only when no completion can be accepted.
                     { key: 'Tab', run: acceptCompletion },
                     { key: 'Mod-f', run: () => tools.current?.search() ?? false },
@@ -150,8 +188,13 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
                     ...completionKeymap, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab,
                 ]),
                 EditorView.updateListener.of((update) => {
-                    if (update.docChanged && !external.current) callbacks.current.onChange(update.state.doc.toString(), update.state.selection.main.head);
-                    if (update.docChanged || update.selectionSet) callbacks.current.onCursorChange?.(update.state.selection.main.head, update.state.doc.toString());
+                    if (update.docChanged && !external.current) {
+                        pending = true;
+                        clearTimeout(publishTimer);
+                        if (!update.view.composing) publishTimer = setTimeout(publish, 120);
+                    } else if ((update.docChanged || update.selectionSet) && !pending) {
+                        callbacks.current.onCursorChange?.(update.state.selection.main.head, update.state.doc.toString());
+                    }
                 }),
                 EditorView.contentAttributes.of({ 'aria-label': '兴语 XCL 编辑器', spellcheck: 'false' }),
                 EditorView.theme({
@@ -169,11 +212,26 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
         });
         view.current = editor;
         callbacks.current.onCursorChange?.(editor.state.selection.main.head, editor.state.doc.toString());
-        return () => { editor.destroy(); view.current = null; };
+        const flushPage = () => { flushSync(publish); };
+        const flushVisibility = () => { if (document.visibilityState === 'hidden') flushPage(); };
+        // Capture runs before the storage hooks flush their pending snapshots.
+        window.addEventListener('pagehide', flushPage, true);
+        document.addEventListener('visibilitychange', flushVisibility, true);
+        return () => {
+            publish();
+            window.removeEventListener('pagehide', flushPage, true);
+            document.removeEventListener('visibilitychange', flushVisibility, true);
+            editor.destroy(); view.current = null;
+        };
     }, []);
     useEffect(() => {
         const editor = view.current;
-        if (!editor || editor.state.doc.toString() === value) return;
+        if (!editor) return;
+        // An acknowledgement of an earlier draft must not replace newer local input.
+        if (value === publishedValue.current) return;
+        publishedValue.current = value;
+        cancelDraft.current();
+        if (editor.state.doc.toString() === value) return;
         external.current = true;
         const old = editor.state.doc.toString();
         let start = 0;
@@ -187,6 +245,8 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
     useEffect(() => {
         const editor = view.current;
         if (!editor) return;
+        if (!error && !hasDiagnostics.current) return;
+        hasDiagnostics.current = !!error;
         const length = editor.state.doc.length;
         editor.dispatch(setDiagnostics(editor.state, (error?.errors ?? []).map((item) => ({
             from: Math.max(0, Math.min(item.pos, length)),

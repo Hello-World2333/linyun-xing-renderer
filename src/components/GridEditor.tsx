@@ -1275,10 +1275,18 @@ interface RenderViewProps {
     renderSettings?: RenderSettings;
 }
 
+// Parsed drafts share unchanged nodes. Weak keys release layouts with old drafts.
+const sentenceLayouts = new WeakMap<EditorNode, ReturnType<typeof layoutSentenceCell>>();
+function cachedSentenceLayout(cell: EditorNode) {
+    let layout = sentenceLayouts.get(cell);
+    if (!layout) { layout = layoutSentenceCell(cell, dictionary); sentenceLayouts.set(cell, layout); }
+    return layout;
+}
+
 /** 渲染视图：只显示最终效果，等比、无编辑痕迹。 */
 export function RenderView({ rows, fg, bg, size = 148, highlight, onPick, renderSettings }: RenderViewProps) {
     // Cursor/highlight and color changes must not rebuild every glyph's geometry.
-    const layouts = useMemo(() => rows.map(row => row.map(cell => layoutSentenceCell(cell, dictionary))), [rows]);
+    const layouts = useMemo(() => rows.map(row => row.map(cachedSentenceLayout)), [rows]);
     const settings = normalizeRenderSettings(renderSettings, { stroke: fg, background: bg });
     const glyphSize = size * settings.glyphScale;
     const { inset, cellStep, lineGap, letterGap } = sentenceMetrics(glyphSize, settings.lineSpacing, settings.letterSpacing);

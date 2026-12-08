@@ -51,6 +51,9 @@
     .source-editor-panel, .source-preview-panel { position: static; }
     .source-editor-panel .dsl-input .cm-scroller { height: 35vh; max-height: 45vh; }
     .source-preview-paper { height: 35vh; }
+    /* Avoid focus zoom and keep native caret metrics stable with the soft keyboard. */
+    .dsl-input .cm-editor { font-size: 16px; }
+    .dsl-input .cm-content { line-height: 1.5; }
 }
 @media (max-width: 700px) {
     .save-indicator { margin-left: 0; display: flex; margin-top: 4px; }
