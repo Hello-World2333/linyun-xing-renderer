@@ -13,7 +13,7 @@ function GlyphLine({ nodes }: { nodes: Node[] }) {
 
 export function DictionaryArticleData({ article, fallbackBody }: { article: DictionaryArticle; fallbackBody?: string }) {
     return <div className="dictionary-article-data" onClick={event => event.stopPropagation()} style={{ display: 'grid', gap: 8, marginTop: 8, maxWidth: '100%' }}>
-        <Tag color="gold">{article.typeLabel}</Tag>
+        <Tag color="gold" style={{ justifySelf: 'start', width: 'fit-content', maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{article.typeLabel}</Tag>
         <Typography.Text type="secondary">组成部分</Typography.Text>
         <GlyphLine nodes={article.components} />
         <Typography.Text type="secondary">正文</Typography.Text>
