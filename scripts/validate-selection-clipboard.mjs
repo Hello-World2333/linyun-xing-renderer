@@ -51,10 +51,34 @@ try {
     assert.equal(await page.locator('.clip-square').count(), 9);
     await page.locator('button').filter({ hasText: /^撤销$/ }).click();
     assert.equal(await page.locator('.clip-square').count(), 7, 'clipboard action has one undo step');
+    const area = await page.locator('.clipboard-row').boundingBox();
+    const first = await page.locator('[data-clip-index="0"]').boundingBox();
+    const second = await page.locator('[data-clip-index="1"]').boundingBox();
+    await page.mouse.move(area.x + 2, area.y + 2);
+    await page.mouse.down();
+    await page.mouse.move(second.x + second.width - 1, first.y + first.height - 1, { steps: 8 });
+    await page.mouse.up();
+    assert.equal(await page.locator('.clip-square[aria-selected="true"]').count(), 2, 'clipboard supports blank-area marquee selection');
     await page.locator('.palette').getByText('备注字形', { exact: true }).click();
     const noted = page.locator('.palette [data-noted-glyph]');
     await noted.waitFor();
     assert.equal(await noted.locator('.dictionary-article-data').count(), 0);
+    const paletteActions = await noted.locator('button').evaluateAll(buttons => buttons.map(button => {
+        const rect = button.getBoundingClientRect();
+        return { width: rect.width, height: rect.height, left: rect.left, right: rect.right, text: button.innerText.trim() };
+    }));
+    assert.equal(paletteActions.length, 2);
+    assert(paletteActions.every(button => button.width === button.height && button.width === 40 && !button.text), 'palette uses square icon actions');
+    assert(paletteActions[1].left - paletteActions[0].right >= 6, 'palette actions have spacing');
+    await page.getByPlaceholder('在字典中搜索……').fill('测试备注');
+    const dictionaryActions = page.locator('.dict-results [data-noted-glyph] .dictionary-card-actions');
+    await dictionaryActions.waitFor();
+    assert.match(await dictionaryActions.innerText(), /使用/);
+    assert.match(await dictionaryActions.innerText(), /词条/);
+    const actionBoxes = await dictionaryActions.locator('button').evaluateAll(buttons => buttons.map(button => {
+        const rect = button.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom };
+    }));
+    assert(actionBoxes.length === 2 && actionBoxes[0].top === actionBoxes[1].top, 'dictionary text actions share one row');
     await noted.getByRole('button', { name: '打开字典条目', exact: true }).click();
     await page.waitForFunction(() => localStorage.getItem('linyun-xing-renderer.active-message.v1') === 'article');
     await page.locator('.cm-editor').waitFor();
