@@ -72,7 +72,6 @@ import { Palette } from './components/Palette';
 import { useStableCallback } from './components/useStableCallback';
 import { useDeferredSave } from './components/useDeferredSave';
 import {
-    CellCanvas,
     FunctionMenu,
     GridEditor,
     RenderView,
@@ -80,6 +79,8 @@ import {
     type DropPayload,
     type NodeRef,
 } from './components/GridEditor';
+import { ClipboardEditor } from './components/ClipboardEditor';
+import { moveClipboardNode, moveClipboardNodes, placeClipboardNodes } from './components/clipboard';
 import { DictionaryPanel, HelpModal, WordDrawer, type MatchResult } from './components/Dictionary';
 import { HandwritingSearch } from './components/HandwritingSearch';
 import { MODIFIER_LABELS } from './components/labels';
@@ -97,7 +98,8 @@ import { dslCellAt, dslCellSpans } from './xing/dslPositions';
 import { MessageLibrary } from './components/MessageLibrary';
 import { DictionaryArticleGenerator } from './components/DictionaryArticleGenerator';
 import { DictionaryArticlesContext } from './components/DictionaryArticleData';
-import { inspectDictionaryArticle, createDictionaryArticleIndexer } from './xing/dictionaryArticles';
+import { DictionaryArticleNavigationContext } from './components/OpenDictionaryArticleButton';
+import { inspectDictionaryArticle, createDictionaryArticleIndexer, type DictionaryArticle } from './xing/dictionaryArticles';
 import { ACTIVE_MESSAGE_KEY, readMessages, writeMessages, updateMessageDraft, type XingMessage } from './xing/messages';
 import { moveCellBatch, takeCellBatch, resolveCellBatch, type CellAddress, type CellBatch } from './components/multiselect';
 
@@ -268,6 +270,7 @@ function initialRows(): EditorNode[][] {
 
 export default function App() {
     const [selectedCells, setSelectedCells] = useState<CellAddress[]>([]);
+    const [selectedClipCells, setSelectedClipCells] = useState<CellAddress[]>([]);
     const [rows, setRows] = useState<EditorNode[][]>(() => {
         try {
             const id = window.localStorage.getItem(ACTIVE_MESSAGE_KEY);
@@ -502,6 +505,7 @@ export default function App() {
     const applySnapshot = useCallback((next: EditorNode[][], nextClip?: EditorNode[]) => {
         setRows(next);
         setSelectedCells([]);
+        setSelectedClipCells([]);
         setDslError(null);
         setDsl(rowsToDsl(next));
         if (nextClip !== undefined) setClip(nextClip);
@@ -512,6 +516,7 @@ export default function App() {
         (next: EditorNode[]) => {
             pushHistory({ rows, clip });
             setClip(next);
+            setSelectedClipCells([]);
         },
         [rows, clip, pushHistory],
     );
@@ -711,6 +716,7 @@ export default function App() {
     const applyPayloadAt = useCallback(
         (row: number, col: number, path: number[], payload: DropPayload): boolean => {
             if (payload.batch) { moveBatch(payload.batch, { row, index: col }); return true; }
+            if (payload.cell) { moveBatch({ cells: [payload.cell], from: payload.cell.from, copy: payload.cell.copy }, { row, index: col }); return true; }
             if (payload.dsl) {
                 const node = payloadExpression(payload);
                 if (!node) return false;
@@ -973,6 +979,7 @@ export default function App() {
     const handleInsertCell = useCallback(
         (row: number, index: number, payload: DropPayload) => {
             if (payload.batch) { moveBatch(payload.batch, { row, index }); return; }
+            if (payload.cell) { moveBatch({ cells: [payload.cell], from: payload.cell.from, copy: payload.cell.copy }, { row, index }); return; }
             if (isEmptyPayload(payload)) return;
             let cell: EditorNode = payload ? (payloadExpression(payload) ?? { kind: 'empty' }) : { kind: 'empty' };
             if (payload.node !== undefined && payload.node.from === 'clip') {
@@ -1027,58 +1034,50 @@ export default function App() {
         [rows, handleInsertCell, handleMoveCellTo],
     );
 
-    /** 把拖过来的东西变成「剪切板里的一条」。从剪切板拖出来的是复制，从书写板拖过来的是移动。 */
-    const clipFromPayload = useCallback(
-        (payload: DropPayload): EditorNode | null => {
-            if (payload.dsl) return payloadExpression(payload);
-            if (payload.word !== undefined) {
-                return dictionary.get(payload.word) === undefined
-                    ? null
-                    : { kind: 'word', word: payload.word };
-            }
-            if (payload.fn !== undefined) {
-                return wrapWith({ kind: 'empty' }, payload.fn);
-            }
-            if (payload.node !== undefined) {
-                if (payload.node.from === 'clip') {
-                    const node = clip[payload.node.col];
-                    return node === undefined ? null : cloneNode(node);
-                }
-                const taken = takeNode(payload.node);
-                if (taken === null) return null;
-                commit(taken.grid);
-                return taken.node;
-            }
-            if (payload.cell !== undefined) {
-                if (payload.cell.from === 'clip') {
-                    const node = clip[payload.cell.col];
-                    return node === undefined ? null : cloneNode(node);
-                }
-                const node = rows[payload.cell.row]?.[payload.cell.col];
-                if (node === undefined) return null;
-                const grid = rows.map((line) => [...line]);
-                grid[payload.cell.row].splice(payload.cell.col, 1);
-                if (grid[payload.cell.row].length === 0 && grid.length > 1) {
-                    grid.splice(payload.cell.row, 1);
-                }
-                commit(grid);
-                return node;
-            }
-            return null;
-        },
-        [clip, rows, commit, takeNode],
-    );
+    const copyClipCells = useCallback((cells: CellAddress[]) => {
+        const nodes = resolveCellBatch(rows, clip, { cells, from: 'clip' }).map(cloneNode);
+        if (nodes.length) setClipWithHistory([...clip, ...nodes].slice(-CLIP_LIMIT));
+    }, [rows, clip, setClipWithHistory]);
 
-    const batchToClip = useCallback((batch: CellBatch) => {
-        const nodes = resolveCellBatch(rows, clip, batch).map(cloneNode);
-        if (!nodes.length) return;
-        pushHistory({ rows, clip });
-        if (batch.from !== 'clip' && !batch.copy) {
-            applySnapshot(takeCellBatch(rows, batch).rows);
-            setSelection({ row: 0, col: 0, path: [] });
+    /** Each drop updates the board and clipboard in one undoable operation. */
+    const dropToClip = useCallback((index: number | undefined, path: number[], payload: DropPayload) => {
+        let nextRows = rows;
+        let nextClip = clip;
+        const destination = index ?? clip.length;
+        if (payload.batch?.from === 'clip') {
+            nextClip = moveClipboardNodes(clip, payload.batch.cells.map(cell => cell.col), destination, payload.batch.copy);
+        } else if (payload.node?.from === 'clip') {
+            nextClip = moveClipboardNode(clip, payload.node, destination, path, payload.node.copy);
+        } else if (payload.cell?.from === 'clip') {
+            nextClip = moveClipboardNode(clip, { ...payload.cell, path: [] }, destination, path, payload.cell.copy);
+        } else {
+            let nodes: EditorNode[] = [];
+            if (payload.batch) {
+                nodes = resolveCellBatch(rows, clip, payload.batch).map(cloneNode);
+                if (!payload.batch.copy) nextRows = takeCellBatch(rows, payload.batch).rows;
+            } else if (payload.node) {
+                const taken = takeNode(payload.node);
+                if (!taken) return;
+                nodes = [cloneNode(taken.node)];
+                if (!payload.node.copy) nextRows = taken.grid;
+            } else if (payload.cell) {
+                const batch = { cells: [payload.cell], copy: payload.cell.copy };
+                nodes = resolveCellBatch(rows, clip, batch).map(cloneNode);
+                if (!batch.copy) nextRows = takeCellBatch(rows, batch).rows;
+            } else if (payload.dsl) {
+                const node = payloadExpression(payload);
+                if (node) nodes = [node];
+            } else if (payload.word && dictionary.get(payload.word)) nodes = [{ kind: 'word', word: payload.word }];
+            else if (payload.fn) nodes = [wrapWith({ kind: 'empty' }, payload.fn)];
+            if (!nodes.length) return;
+            nextClip = placeClipboardNodes(clip, nodes, destination, path);
+            if (nextClip === clip) return;
         }
-        setClip([...clip, ...nodes].slice(-CLIP_LIMIT));
-    }, [rows, clip, pushHistory, applySnapshot]);
+        if (nextClip === clip) return;
+        pushHistory({ rows, clip });
+        applySnapshot(normalizeGrid(nextRows), nextClip.slice(-CLIP_LIMIT));
+        if (nextRows !== rows) setSelection({ row: 0, col: 0, path: [] });
+    }, [rows, clip, takeNode, pushHistory, applySnapshot]);
 
     /** 拖到删除区：从书写板或剪切板里删掉。 */
     const deleteByPayload = useCallback(
@@ -1299,6 +1298,19 @@ export default function App() {
             setLibraryOpen(false);
         } catch (error) { setMessageError(error instanceof Error ? error.message : '无法打开文章'); }
     };
+    const openDictionaryArticle = useStableCallback((article: DictionaryArticle) => {
+        if (articleInspection?.article?.key !== article.key) {
+            const item = messages.filter(item => item.id !== activeMessageId)
+                .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+                .find(item => inspectDictionaryArticle(item.dsl, dictionary)?.article?.key === article.key);
+            if (!item) return;
+            openMessage(item);
+        }
+        setView('source');
+        setMobilePanel('editor');
+        setSourceSidebarOpen(false);
+    });
+
     const newMessage = () => {
         historyRef.current = { past: [], future: [] };
         syncHistoryFlags();
@@ -1493,6 +1505,7 @@ export default function App() {
 
     return (
         <DictionaryArticlesContext.Provider value={dictionaryArticles}>
+        <DictionaryArticleNavigationContext.Provider value={openDictionaryArticle}>
         <ConfigProvider
             theme={APP_THEME}
             button={BUTTON_CONFIG}
@@ -1623,15 +1636,15 @@ export default function App() {
 
                                     <GridEditor
                                         selectedCells={selectedCells}
-                                        onSelectedCellsChange={setSelectedCells}
+                                        onSelectedCellsChange={(cells) => { setSelectedCells(cells); setSelectedClipCells([]); }}
                                         onCopyCells={copyCells}
                                         rows={rows}
                                         selection={selection}
                                         onSelectCell={(row, col) =>
-                                            setSelection({ row, col, path: [] })
+                                            { setSelection({ row, col, path: [] }); setSelectedClipCells([]); }
                                         }
                                         onSelectPath={(row, col, path) =>
-                                            setSelection({ row, col, path })
+                                            { setSelection({ row, col, path }); setSelectedClipCells([]); }
                                         }
                                         onDropAt={handleDropAt}
                                         onDropCell={handleDropCell}
@@ -1708,8 +1721,8 @@ export default function App() {
                                                         onChange={setModifier}
                                                     />
                                                 ) : null}
-                                                <Button size="small" icon={<CopyOutlined />} onClick={() => copyToClipboard(selectedSubNode)}>
-                                                    复制选中
+                                                <Button size="small" icon={<CopyOutlined />} onClick={() => selectedCells.length ? copyCells(selectedCells) : copyToClipboard(selectedSubNode)}>
+                                                    {selectedCells.length ? `复制选中 ${selectedCells.length} 字` : '复制选中'}
                                                 </Button>
                                                 <Button size="small" icon={<ArrowLeftOutlined />} disabled={selection.col === 0} onClick={() => handleMoveCellTo(selection, selection.row, selection.col - 1)}>
                                                     前移
@@ -1812,94 +1825,19 @@ export default function App() {
                                         </Popconfirm>
                                     </Space>
                                 </div>
-                                <div
-                                    className="clipboard-row"
-                                    onDragOver={(event) => event.preventDefault()}
-                                    onDrop={(event) => {
-                                        event.preventDefault();
-                                        const payload = readPayload(event);
-                                        if (payload.batch) { batchToClip(payload.batch); return; }
-                                        const node = clipFromPayload(payload);
-                                        if (node !== null) {
-                                            setClipWithHistory([...clip, node]);
-                                        }
+                                <ClipboardEditor
+                                    clip={clip}
+                                    selectedCells={selectedClipCells}
+                                    onSelectedCellsChange={(cells) => { setSelectedClipCells(cells); setSelectedCells([]); }}
+                                    onCopy={copyClipCells}
+                                    onDrop={dropToClip}
+                                    useDisabled={selectedSubNode === null}
+                                    onUse={(index) => {
+                                        if (!selection || !clip[index]) return;
+                                        updateCell(selection.row, selection.col, cell => updateAt(cell, selection.path, () => cloneNode(clip[index])));
                                     }}
-                                >
-                                    {clip.map((node, index) => (
-                                        <div
-                                            className="clip-square"
-                                            key={`${index}-${clip.length}`}
-                                            draggable
-                                            onDragStart={(event) => {
-                                                event.dataTransfer.setData(
-                                                    'text/xing-cell',
-                                                    JSON.stringify({ row: 0, col: index, from: 'clip' }),
-                                                );
-                                                event.dataTransfer.effectAllowed = 'copy';
-                                            }}
-                                        >
-                                            <CellCanvas
-                                                node={node}
-                                                cellRef={{ row: 0, col: index }}
-                                                source="clip"
-                                                size={120}
-                                                selectedPath={null}
-                                                onSelect={() => undefined}
-                                                onDropAt={(path, payload) => {
-                                                    if (payload.batch) { batchToClip(payload.batch); return; }
-                                                    const incoming = clipFromPayload(payload);
-                                                    if (incoming === null) return;
-                                                    setClipWithHistory(
-                                                        clip.map((item, i) =>
-                                                            i === index
-                                                                ? updateAt(item, path, () => incoming)
-                                                                : item,
-                                                        ),
-                                                    );
-                                                }}
-                                                onDropRoot={(payload) => {
-                                                    if (payload.batch) { batchToClip(payload.batch); return; }
-                                                    const incoming = clipFromPayload(payload);
-                                                    if (incoming === null) return;
-                                                    setClipWithHistory(
-                                                        clip.map((item, i) =>
-                                                            i === index ? incoming : item,
-                                                        ),
-                                                    );
-                                                }}
-                                            />
-                                            <Button
-                                                className="clip-use"
-                                                size="small"
-                                                disabled={selectedSubNode === null}
-                                                onClick={() => {
-                                                    if (selection === null) return;
-                                                    updateCell(selection.row, selection.col, (cell) =>
-                                                        updateAt(cell, selection.path, () => cloneNode(node)),
-                                                    );
-                                                }}
-                                            >使用</Button>
-                                            <button
-                                                type="button"
-                                                className="cell-close"
-                                                aria-label="从剪切板移除"
-                                                title="从剪切板移除"
-                                                onClick={() =>
-                                                    setClipWithHistory(
-                                                        clip.filter((_, i) => i !== index),
-                                                    )
-                                                }
-                                            >
-                                                ×
-                                            </button>
-                                        </div>
-                                    ))}
-                                    {clip.length === 0 ? (
-                                        <Text type="secondary" style={{ fontSize: 12 }}>
-                                            这里啥都木有
-                                        </Text>
-                                    ) : null}
-                                </div>
+                                    onDelete={(index) => setClipWithHistory(clip.filter((_, i) => i !== index))}
+                                />
                                 <div
                                     className="trash-zone"
                                     onDragOver={(event) => event.preventDefault()}
@@ -2030,6 +1968,14 @@ export default function App() {
                     <DictionaryArticleGenerator open={articleGeneratorOpen} onClose={() => setArticleGeneratorOpen(false)}
                         initialDsl={selectedNode && selectedNode.kind !== 'blank' ? nodeToDsl(selectedNode) : null} notes={notes}
                         onGenerate={content => {
+                            const nextRows = rowsFromDsl(content);
+                            pushHistory({ rows, clip });
+                            applySnapshot(nextRows);
+                            setDsl(content);
+                            setSelection({ row: 0, col: 0, path: [] });
+                            setMobilePanel('editor');
+                        }}
+                        onSaveAs={content => {
                             const now = new Date().toISOString();
                             const item: XingMessage = { id: crypto.randomUUID(), dsl: content, createdAt: now, updatedAt: now };
                             if (persistMessages([...messages, item])) openMessage(item);
@@ -2047,6 +1993,7 @@ export default function App() {
                 </div>
             </AntApp>
         </ConfigProvider>
+        </DictionaryArticleNavigationContext.Provider>
         </DictionaryArticlesContext.Provider>
     );
 }
