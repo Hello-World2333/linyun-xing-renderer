@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useImperativeHandle, type Ref } from 'react';
 import { flushSync } from 'react-dom';
-import { EditorState } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars, drawSelection } from '@codemirror/view';
+import { EditorState, StateField } from '@codemirror/state';
+import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightSpecialChars, drawSelection, showTooltip, type Tooltip } from '@codemirror/view';
 import { bracketMatching, indentOnInput, StreamLanguage, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { defaultKeymap, history, historyKeymap, indentWithTab, toggleTabFocusMode } from '@codemirror/commands';
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
@@ -10,17 +10,46 @@ import { EditorTools, type EditorToolsHandle } from './EditorTools';
 import { setDiagnostics } from '@codemirror/lint';
 import { tags } from '@lezer/highlight';
 import { dictionary, WORDS } from '../data';
-import { BIN_OPS, UN_OPS, MODIFIER_FLAGS } from '../xing/geometry';
-import type { DslError } from '../xing/dsl';
+import { MODIFIER_FLAGS } from '../xing/geometry';
+import { modifiersFor, type DslError } from '../xing/dsl';
+import { DSL_FUNCTIONS, dslCompletionContext, functionParameters, functionSignature } from '../xing/dslCompletion';
 import { getNoteCompletions } from '../xing/notedGlyphs';
 
-const functions = new Set<string>([...BIN_OPS, ...UN_OPS, 'exp', 'line']);
+const functions = new Set<string>(DSL_FUNCTIONS);
 const modifiers = new Set(Object.keys(MODIFIER_FLAGS));
-const wordOptions = [
-    ...[...functions].map((label) => ({ label, type: 'function', apply: `${label}()`, info: '结构函数' })),
-    ...[...modifiers].map((label) => ({ label, type: 'keyword' })),
-    ...WORDS.map((entry) => ({ label: entry.word, displayLabel: `${entry.word} · ${entry.zh}`, type: 'variable', info: entry.gloss })),
-];
+const functionOptions = DSL_FUNCTIONS.map((label) => ({ label, type: 'function', apply: `${label}()`, info: functionSignature(label) }));
+const wordOptions = WORDS.map((entry) => ({ label: entry.word, displayLabel: `${entry.word} · ${entry.zh}`, type: 'variable', info: entry.gloss }));
+
+function signatureTooltip(state: EditorState): readonly Tooltip[] {
+    if (!state.selection.main.empty) return [];
+    const { call } = dslCompletionContext(state.doc.toString(), state.selection.main.head);
+    if (!call || !functions.has(call.name)) return [];
+    return [{
+        pos: call.from, above: true, strictSide: true,
+        create() {
+            const dom = document.createElement('div');
+            dom.className = 'cm-xcl-signature';
+            dom.setAttribute('role', 'status');
+            dom.append(`${call.name}(`);
+            functionParameters(call.name).forEach((parameter, index) => {
+                if (index) dom.append(' ');
+                const span = document.createElement('span');
+                span.textContent = parameter.label;
+                if (index === call.argument) span.className = 'cm-xcl-active-parameter';
+                dom.append(span);
+            });
+            dom.append(')');
+            return { dom };
+        },
+    }];
+}
+const signatureHelp = StateField.define<readonly Tooltip[]>({
+    create: signatureTooltip,
+    update(value, transaction) {
+        return transaction.docChanged || transaction.selection ? signatureTooltip(transaction.state) : value;
+    },
+    provide: field => showTooltip.computeN([field], state => state.field(field)),
+});
 const language = StreamLanguage.define({
     token(stream) {
         if (stream.eatSpace()) return null;
@@ -157,14 +186,22 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
                     'regexp': '正则表达式', 'replace': '替换', 'replace all': '全部替换',
                     'close': '关闭', 'Go to line': '跳转到行', 'go': '跳转',
                 }),
-                language, syntaxHighlighting(colors), EditorView.lineWrapping,
+                language, syntaxHighlighting(colors), EditorView.lineWrapping, signatureHelp,
                 autocompletion({ interactionDelay: 0, override: [(context) => {
-                    const match = context.matchBefore(/[A-Za-z0-9_.]*/);
-                    if (!match || (!context.explicit && match.from === match.to)) return null;
-                    const options = completionOptions.current;
-                    return { from: match.from, options,
-                        validFor: (text) => options === completionOptions.current && /^[A-Za-z0-9_.]*$/.test(text),
-                    };
+                    const text = context.state.doc.toString();
+                    const slot = dslCompletionContext(text, context.pos);
+                    if (!context.explicit && slot.from === context.pos) return null;
+                    const options = slot.functionName && slot.kind === 'word'
+                        ? functionOptions.filter(option => !slot.call || option.label !== 'line').map(option => ({ ...option, apply: option.label }))
+                        : slot.kind === 'modifier'
+                            ? modifiersFor(slot.call!.name).map(label => ({ label, type: 'keyword' }))
+                            : slot.kind === 'number'
+                                ? ['+0', '+1', '+2', '+3', '-1', '-2', '-3'].map(label => ({ label, type: 'constant', info: '指数：可输入任意有限数字' }))
+                                : slot.kind === 'word'
+                                    ? [...functionOptions.filter(option => !slot.call || option.label !== 'line'), ...completionOptions.current]
+                                    : [];
+                    // Recompute after every edit so crossing an argument boundary cannot reuse stale candidates.
+                    return options.length ? { from: slot.from, to: slot.to, options } : null;
                 }] }),
                 keymap.of([
                     { key: 'Ctrl-Enter', run: (editor) => {
@@ -206,6 +243,8 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
                     '.cm-activeLine': { backgroundColor: '#ffffff05' },
                     '.cm-matchingBracket': { backgroundColor: '#d9b36c40', outline: '1px solid #d9b36c' },
                     '.cm-tooltip': { backgroundColor: '#23232c', color: '#e4e4ed', border: '1px solid #464654' },
+                    '.cm-xcl-signature': { padding: '5px 8px', maxWidth: 'min(560px, 90vw)', whiteSpace: 'normal', fontFamily: 'ui-monospace, monospace' },
+                    '.cm-xcl-active-parameter': { color: '#ffe6b3', fontWeight: 'bold', textDecoration: 'underline' },
                     '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: '#56507080' },
                 }, { dark: true }),
             ] }),
