@@ -36,26 +36,27 @@ export function fromNode(node: Node): EditorNode {
     }
 }
 
-/** 拼字台节点 -> DSL 节点；有空槽时返回 null。 */
-export function toNode(node: EditorNode): Node | null {
+/** 拼字台节点 -> DSL 节点；顶层空格不是文字，结构内的空槽是合法参数。 */
+export function toNode(node: EditorNode, nested = false): Node | null {
     switch (node.kind) {
         case 'word':
             return { kind: 'word', word: node.word };
         case 'empty':
+            return nested ? { kind: 'blank' } : null;
         case 'line':
             return null;
         case 'bin': {
-            const a = toNode(node.a);
-            const b = toNode(node.b);
+            const a = toNode(node.a, true);
+            const b = toNode(node.b, true);
             if (a === null || b === null) return null;
             return { kind: 'bin', op: node.op, a, b, mod: node.mod, rawMod: node.rawMod };
         }
         case 'un': {
-            const a = toNode(node.a);
+            const a = toNode(node.a, true);
             return a === null ? null : { kind: 'un', op: node.op, a };
         }
         case 'exp': {
-            const a = toNode(node.a);
+            const a = toNode(node.a, true);
             return a === null ? null : { kind: 'exp', a, power: node.power };
         }
     }

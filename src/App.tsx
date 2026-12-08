@@ -49,6 +49,7 @@ import { dictionary, WORDS } from './data';
 import {
     DslError,
     evalNode,
+    isSingleGlyph,
     nodeFromWord,
     nodeKey,
     nodeToDsl,
@@ -246,7 +247,7 @@ function payloadExpression(payload: DropPayload): EditorNode | null {
     if (!payload.dsl) return null;
     try {
         const nodes = parseDsl(payload.dsl, dictionary);
-        if (nodes.length !== 1 || nodes[0].kind === 'blank' || nodes[0].kind === 'line') return null;
+        if (!isSingleGlyph(nodes)) return null;
         return fromNode(nodes[0]);
     } catch { return null; }
 }
@@ -1217,7 +1218,7 @@ export default function App() {
         if (view === 'source') { dslEditorRef.current?.insertText(text); return; }
         try {
             const nodes = parseDsl(text, dictionary);
-            if (nodes.length !== 1 || nodes[0].kind === 'blank' || nodes[0].kind === 'line') return;
+            if (!isSingleGlyph(nodes)) return;
             const cell = fromNode(nodes[0]);
             if (selection !== null) updateCell(selection.row, selection.col, current => updateAt(current, selection.path, () => cell));
             else if (rows[0]?.[0]) updateCell(0, 0, () => cell);

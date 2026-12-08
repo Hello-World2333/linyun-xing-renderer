@@ -20,6 +20,7 @@ const { Dictionary } = await import(load(new URL('./dictionary.ts', import.meta.
 const { parseDsl, evalNode, nodeKey, nodeFromWord } = await import(load(new URL('./dsl.ts', import.meta.url)));
 const { makeSignature, similarity } = await import(load(new URL('./signature.ts', import.meta.url)));
 const { matchDictionary } = await import(load(new URL('./matching.ts', import.meta.url)));
+const { toNode, fromNode } = await import(load(new URL('./editor.ts', import.meta.url)));
 const words = JSON.parse(readFileSync(new URL('../data/words.json', import.meta.url), 'utf8'));
 const dictionary = new Dictionary(words);
 const index = new Map(['blood', 'water', 'wave'].map(word => [word, makeSignature(dictionary.shape(word))]));
@@ -28,6 +29,23 @@ const match = dsl => {
     const selected = node(dsl);
     return matchDictionary(selected, makeSignature(evalNode(selected, dictionary)), dictionary, index);
 };
+
+test('selected blank-containing compositions match by structure without collapsing to visible parts', () => {
+    for (const text of ['lr(head |)', 'lr(| head)', 'ud(head d(|))', 'd(|)', 'lr(| |)']) {
+        const parsed = node(text);
+        const selected = toNode(fromNode(parsed));
+        assert.equal(nodeKey(selected, dictionary), nodeKey(parsed, dictionary));
+        const signature = makeSignature(evalNode(selected, dictionary));
+        const result = matchDictionary(selected, signature, dictionary, index);
+        assert.deepEqual(result.exact, [], text);
+        assert.notEqual(nodeKey(selected, dictionary), nodeKey(node('head'), dictionary));
+        if (evalNode(selected, dictionary).length === 0) {
+            assert.equal(signature.ink, 0);
+            assert.deepEqual(result.similar, [], text);
+        }
+    }
+    assert.notEqual(nodeKey(node('d(|)'), dictionary), nodeKey(node('lr(| |)'), dictionary));
+});
 
 test('tiny wave remains a similar candidate rather than an exact blood match', () => {
     const selected = node('oi(head wave tiny)');

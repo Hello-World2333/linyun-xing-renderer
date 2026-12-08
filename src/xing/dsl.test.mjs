@@ -14,13 +14,23 @@ function load(url) {
     modules.set(url.href, result);
     return result;
 }
-const { parseDsl, parseDslResult, DslError, evalNode, nodesToDsl, modifiersFor } = await import(load(new URL('./dsl.ts', import.meta.url)));
+const { parseDsl, parseDslResult, DslError, evalNode, nodesToDsl, modifiersFor, isSingleGlyph } = await import(load(new URL('./dsl.ts', import.meta.url)));
 const { BIN_OPS, UN_OPS } = await import(load(new URL('./geometry.ts', import.meta.url)));
 const dictionary = {
     get: word => ['head', 'think'].includes(word) ? { word } : undefined,
     shape: () => [[[0, 0], [1, 1]]],
 };
 const errors = text => parseDslResult(text, dictionary).errors;
+
+test('a complete glyph may contain blank arguments but top-level layout is excluded', () => {
+    for (const text of ['head', 'lr(head |)', 'd(|)', 'lr(| |)', 'exp(d(|) +2)']) {
+        assert.equal(isSingleGlyph(parseDsl(text, dictionary)), true, text);
+    }
+    for (const text of ['|', 'line()', 'head |', 'head think']) {
+        assert.equal(isSingleGlyph(parseDsl(text, dictionary)), false, text);
+    }
+    assert.equal(isSingleGlyph([]), false);
+});
 
 test('collects distinct unknown words with exact ranges while preserving valid nodes', () => {
     const text = 'missing head absent think';

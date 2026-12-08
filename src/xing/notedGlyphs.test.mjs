@@ -84,7 +84,43 @@ const dictionary = new Dictionary(words);
 const dsl = await import(load(new URL('./dsl.ts', import.meta.url)));
 const validation = await import(load(new URL('./glyphValidation.ts', import.meta.url)));
 const realModule = new Function('dictionary', 'searchWords', 'parseDsl', 'isSingleGlyph', 'nodeToDsl', 'nodeFromWord', 'evaluateUserNode',
-    `${source.replace(/export /g, '')}; return { getNoteCompletions };`)(dictionary, searchWords, dsl.parseDsl, dsl.isSingleGlyph, dsl.nodeToDsl, dsl.nodeFromWord, validation.evaluateUserNode);
+    `${source.replace(/export /g, '')}; return { getNoteCompletions, getNotedGlyphs };`)(dictionary, searchWords, dsl.parseDsl, dsl.isSingleGlyph, dsl.nodeToDsl, dsl.nodeFromWord, validation.evaluateUserNode);
+
+test('saved complete XCL with blanks remains searchable and reusable, including empty compositions', () => {
+    const expressions = ['lr(head |)', 'lr(| head)', 'ud(head d(|))', 'd(|)', 'lr(| |)', 'exp(d(|) +2)'];
+    const notes = Object.fromEntries(expressions.map((text, i) => [text, `slot_${i} 空槽文字`]));
+    Object.assign(notes, { '|': 'standalone_blank', 'line()': 'line', 'head water': 'multiple', 'lr(head)': 'incomplete' });
+    // Exercise the same JSON persistence used for local notes and exported/imported notes.
+    const saved = JSON.parse(JSON.stringify(notes));
+    const found = realModule.getNotedGlyphs(saved);
+    assert.deepEqual(found.map(glyph => glyph.key), expressions);
+    for (const [i, glyph] of found.entries()) {
+        assert.equal(glyph.dsl, expressions[i]);
+        assert.deepEqual(glyph.shape, dsl.evalNode(glyph.node, dictionary));
+        assert.equal(searchNotedGlyphs(`slot_${i}`, found)[0], glyph);
+        assert.equal(searchNotedGlyphs(glyph.dsl, found)[0], glyph);
+        assert.deepEqual(dsl.parseDsl(glyph.dsl, dictionary), [glyph.node]);
+    }
+    assert.deepEqual(found.slice(3, 5).map(glyph => glyph.shape), [[], []]);
+    assert.ok(found[5].shape.length > 0, 'exponent marks remain visible even with a blank base');
+    assert.deepEqual(realModule.getNoteCompletions(saved).map(item => item.dsl), expressions);
+});
+
+test('blank support preserves strict shape and node resource validation', () => {
+    assert.throws(() => validation.validateUserShape([]));
+    assert.throws(() => validation.validateUserShape([[]]));
+    assert.throws(() => validation.validateUserShape([[[Infinity, 0]]]));
+    assert.throws(() => validation.evaluateUserNode({ kind: 'blank' }, dictionary));
+    assert.throws(() => validation.evaluateUserNode({ kind: 'un', op: 'd', a: { kind: 'line' } }, dictionary));
+    assert.throws(() => validation.evaluateUserNode(dsl.parseDsl('exp(| +65)', dictionary)[0], dictionary), /指数/);
+    assert.throws(() => validation.evaluateUserNode(dsl.parseDsl('exp(head +1.5)', dictionary)[0], dictionary), /指数/);
+    let large = dsl.parseDsl('lr(head |)', dictionary)[0];
+    for (let i = 0; i < 8; i += 1) large = { kind: 'un', op: 'q', a: large };
+    assert.throws(() => validation.evaluateUserNode(large, dictionary), /2048|过多/);
+    let deep = { kind: 'blank' };
+    for (let i = 0; i < 65; i += 1) deep = { kind: 'un', op: 'd', a: deep };
+    assert.throws(() => validation.evaluateUserNode(deep, dictionary), /嵌套过深/);
+});
 
 test('note completions use whole whitespace tokens and full DSL without registering identifiers', () => {
     const notes = {

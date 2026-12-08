@@ -311,7 +311,7 @@ export function nodeKey(node: Node, dict?: Dictionary): string {
     }
 }
 
-/** 是否是单个字（可以图形化编辑）。 */
+/** 是否是单个完整文字；结构内可含空槽，顶层空格与换行不算文字。 */
 export function isSingleGlyph(nodes: Node[]): nodes is [Exclude<Node, { kind: 'blank' | 'line' }>] {
     return nodes.length === 1 && nodes[0].kind !== 'blank' && nodes[0].kind !== 'line';
 }
