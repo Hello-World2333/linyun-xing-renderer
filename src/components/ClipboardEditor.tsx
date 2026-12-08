@@ -6,7 +6,7 @@ import type { EditorNode } from '../xing/editor';
 
 export interface ClipboardEditorProps {
     clip: EditorNode[];
-    /** Undefined appends; an index and path identify a replacement target. */
+    /** Undefined appends; an index inserts before that item; a nonempty path replaces a parameter. */
     onDrop: (index: number | undefined, path: number[], payload: DropPayload) => void;
     onUse: (index: number) => void;
     onDelete: (index: number) => void;
