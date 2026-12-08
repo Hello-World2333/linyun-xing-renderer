@@ -176,13 +176,14 @@ export interface NodeRef {
     path: number[];
     /** 从哪块纸拖出来的：board=书写板，clip=剪切板 */
     from?: 'board' | 'clip';
+    copy?: boolean;
 }
 
 export type DropPayload = {
     word?: string;
     dsl?: string;
     fn?: string;
-    cell?: { row: number; col: number; from?: 'board' | 'clip' };
+    cell?: { row: number; col: number; from?: 'board' | 'clip'; copy?: boolean };
     node?: NodeRef;
     batch?: CellBatch;
 };
@@ -191,7 +192,7 @@ export function readPayload(event: React.DragEvent): DropPayload {
     const word = event.dataTransfer.getData('text/xing-word') || undefined;
     const fn = event.dataTransfer.getData('text/xing-fn') || undefined;
     const cellRaw = event.dataTransfer.getData('text/xing-cell');
-    const cell = cellRaw ? (JSON.parse(cellRaw) as { row: number; col: number }) : undefined;
+    const cell = cellRaw ? (JSON.parse(cellRaw) as NonNullable<DropPayload['cell']>) : undefined;
     const nodeRaw = event.dataTransfer.getData('text/xing-node');
     const node = nodeRaw ? (JSON.parse(nodeRaw) as NodeRef) : undefined;
     const dsl = event.dataTransfer.getData('text/xing-dsl') || undefined;
@@ -201,6 +202,10 @@ export function readPayload(event: React.DragEvent): DropPayload {
         const parsed = batchRaw ? JSON.parse(batchRaw) as CellBatch : undefined;
         if (parsed && Array.isArray(parsed.cells)) batch = { ...parsed, cells: orderedCells(parsed.cells) };
     } catch { /* External/malformed drag data is ignored. */ }
+    const copy = event.ctrlKey || event.metaKey;
+    if (cell) cell.copy = !!cell.copy || copy;
+    if (node) node.copy = !!node.copy || copy;
+    if (batch) batch.copy = !!batch.copy || copy;
     return { word, dsl, fn, cell, node, batch };
 }
 
@@ -334,7 +339,7 @@ function NodeBox({
             if (
                 payload.word !== undefined || payload.dsl !== undefined ||
                 payload.fn !== undefined ||
-                payload.node !== undefined
+                payload.node !== undefined || payload.cell !== undefined || payload.batch !== undefined
             ) {
                 onDropAt(path, payload);
             }
@@ -351,9 +356,9 @@ function NodeBox({
             event.stopPropagation();
             event.dataTransfer.setData(
                 'text/xing-node',
-                JSON.stringify({ ...cellRef, path, from: source }),
+                JSON.stringify({ ...cellRef, path, from: source, copy: event.ctrlKey || event.metaKey }),
             );
-            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.effectAllowed = 'copyMove';
         },
         onMouseDown: (event: React.MouseEvent) => event.stopPropagation(),
     };
@@ -489,6 +494,11 @@ function NodeBox({
                 <span
                     className="nbox-copy"
                     title="复制到剪切板"
+                    role="button"
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onMouseDown={(event) => event.stopPropagation()}
+                    draggable={false}
+                    onDragStart={(event) => { event.preventDefault(); event.stopPropagation(); }}
                     onClick={(event) => {
                         event.stopPropagation();
                         onCopy(path);
@@ -695,7 +705,7 @@ export function CellCanvas({
                 event.preventDefault();
                 event.stopPropagation();
                 const payload = readPayload(event);
-                if (payload.word !== undefined || payload.dsl !== undefined || payload.fn !== undefined) onDropRoot(payload);
+                if (Object.values(payload).some((value) => value !== undefined)) onDropRoot(payload);
             }}
         >
             <div className="cell-inner" style={{ inset: pad }}>
@@ -775,7 +785,7 @@ export function GridEditor({
 
     useEffect(() => {
         const copy = (event: KeyboardEvent) => {
-            if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'c' || isNativeCopyTarget(event.target)) return;
+            if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'c' || isNativeCopyTarget(event.target)) return;
             if (!selected.length || !onCopyCells) return;
             event.preventDefault();
             onCopyCells(selected);
@@ -1088,7 +1098,7 @@ export function GridEditor({
                                 onDrop={(event) =>
                                     acceptDrop(event, (payload) => {
                                         setHoverZone(null);
-                                        if (payload.cell) {
+                                        if (payload.cell && !payload.cell.copy && payload.cell.from !== 'clip') {
                                             onMoveCellTo(payload.cell, rowIndex, colIndex);
                                         } else {
                                             onInsertCell(rowIndex, colIndex, payload);
@@ -1107,6 +1117,8 @@ export function GridEditor({
                                 aria-selected={isGroupSelected}
                                 draggable
                                 onClickCapture={(event) => {
+                                    // Tool clicks must retain the group before their own handler runs.
+                                    if (event.target instanceof Element && event.target.closest('button, .nbox-copy')) return;
                                     if (event.ctrlKey || event.metaKey) {
                                         event.preventDefault();
                                         event.stopPropagation();
@@ -1118,7 +1130,6 @@ export function GridEditor({
                                             : orderedCells([...base, { row: rowIndex, col: colIndex }]));
                                         return;
                                     }
-                                    if (event.target instanceof Element && event.target.closest('button, .nbox-copy')) return;
                                     onSelectedCellsChange?.([]);
                                 }}
                                 onDragStartCapture={(event) => {
@@ -1131,9 +1142,9 @@ export function GridEditor({
                                 onDragStart={(event) => {
                                     event.dataTransfer.setData(
                                         'text/xing-cell',
-                                        JSON.stringify({ row: rowIndex, col: colIndex }),
+                                        JSON.stringify({ row: rowIndex, col: colIndex, from: 'board', copy: event.ctrlKey || event.metaKey }),
                                     );
-                                    event.dataTransfer.effectAllowed = 'move';
+                                    event.dataTransfer.effectAllowed = 'copyMove';
                                 }}
                                 onClick={() => onSelectCell(rowIndex, colIndex)}
                                 onDragOver={(event) => {
@@ -1143,7 +1154,7 @@ export function GridEditor({
                                 onDragLeave={() => setHoverCell(null)}
                                 onDrop={(event) =>
                                     acceptDrop(event, (payload) => {
-                                        if (payload.cell) {
+                                        if (payload.cell && !payload.cell.copy && payload.cell.from !== 'clip') {
                                             onMoveCell(payload.cell, { row: rowIndex, col: colIndex });
                                         } else {
                                             onDropCell(rowIndex, colIndex, payload);
@@ -1193,7 +1204,7 @@ export function GridEditor({
                         onDrop={(event) =>
                             acceptDrop(event, (payload) => {
                                 setHoverZone(null);
-                                if (payload.cell) {
+                                if (payload.cell && !payload.cell.copy && payload.cell.from !== 'clip') {
                                     onMoveCellTo(payload.cell, rowIndex, rows[rowIndex].length);
                                 } else {
                                     onInsertCell(rowIndex, rows[rowIndex].length, payload);
