@@ -1545,7 +1545,8 @@ export default function App() {
                     {articleInspection?.warning && <Alert showIcon type="warning" style={{ margin: '14px 14px 0' }}
                         title={`字典条目格式警告：${articleInspection.warning}`}
                         description={<div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>预期：{articleInspection.expected}</div>} />}
-                    {articleInspection?.article && <div role="status"><Tag color="gold">字典条目 · {articleInspection.article.typeLabel}</Tag></div>}
+                    {articleInspection?.article && <Alert showIcon type="info" style={{ margin: '14px 14px 0' }}
+                        title={`字典条目 · ${articleInspection.article.typeLabel}`} />}
                     <main className={`app-grid${view === 'source' ? ' source-workspace' : ''}`} data-mobile-panel={mobilePanel}>
                         {view !== 'source' && <section className="col col-left">
                             {palettePanel}
