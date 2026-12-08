@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import type { CSSProperties } from 'react';
 import { normalize as normalizeShape, type Shape } from '../xing/geometry';
 import { shapeToPath } from '../xing/render';
@@ -16,7 +16,7 @@ export interface GlyphProps {
     normalize?: boolean;
 }
 
-export function Glyph({
+export const Glyph = memo(function Glyph({
     shape,
     size = 96,
     stroke = '#FFE6B3',
@@ -57,10 +57,10 @@ export function Glyph({
             ) : null}
         </svg>
     );
-}
+});
 
 /** 直接按词条渲染。 */
-export function WordGlyph({
+export const WordGlyph = memo(function WordGlyph({
     word,
     size = 40,
     ...rest
@@ -74,4 +74,4 @@ export function WordGlyph({
     }, [word]);
 
     return <Glyph shape={shape} size={size} {...rest} />;
-}
+});

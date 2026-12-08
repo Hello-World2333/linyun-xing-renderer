@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Alert,
     Button,
@@ -34,7 +34,7 @@ export interface MatchResult {
 }
 
 /** 字典卡片：兴语字形在上，翻译注释在下（和游戏里的字典一样）。 */
-function EntryCard({
+const EntryCard = memo(function EntryCard({
     entry,
     score,
     note,
@@ -85,7 +85,7 @@ function EntryCard({
             </Button>
         </div>
     );
-}
+});
 
 interface PanelProps {
     /** App 应传选中格的完整根节点，不能传局部构件；也可直接传求值后的 shape。 */
@@ -105,7 +105,7 @@ interface PanelProps {
     onUseGlyph: (dsl: string) => void;
 }
 
-export function DictionaryPanel({
+export const DictionaryPanel = memo(function DictionaryPanel({
     match,
     ready,
     selected,
@@ -305,7 +305,7 @@ export function DictionaryPanel({
             </div>
         </div>
     );
-}
+});
 
 interface DrawerProps {
     word: string | null;
@@ -429,6 +429,7 @@ const SYNTAX_ROWS = [
 ];
 
 export function HelpModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+    if (!open) return null;
     return (
         <Modal
             open={open}

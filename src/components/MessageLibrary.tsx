@@ -48,8 +48,9 @@ export function MessageLibrary({ open, messages, activeId, error, onClose, onOpe
     const fileInput = useRef<HTMLInputElement>(null);
     const [importError, setImportError] = useState<string | null>(null);
     const [query, setQuery] = useState('');
-    const sorted = useMemo(() => [...messages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .filter(item => item.dsl.toLowerCase().includes(query.trim().toLowerCase())), [messages, query]);
+    const sorted = useMemo(() => open ? [...messages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .filter(item => item.dsl.toLowerCase().includes(query.trim().toLowerCase())) : [], [messages, query, open]);
+    if (!open) return null;
     return <Modal title={<Space><FolderOpenOutlined />文章库 <Typography.Text type="secondary">{messages.length} 篇</Typography.Text></Space>}
         open={open} onCancel={onClose} footer={null} width={760}>
         <div className="library-toolbar">

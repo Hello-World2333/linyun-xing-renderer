@@ -859,6 +859,13 @@ export function GridEditor({
     }, [stopPan]);
 
     useEffect(() => {
+        let frame: number | null = null;
+        let selectionKey = '';
+        const cancelFrame = () => {
+            if (frame === null) return;
+            cancelAnimationFrame(frame);
+            frame = null;
+        };
         const update = () => {
             const drag = marqueeRef.current;
             const el = scrollRef.current;
@@ -878,7 +885,19 @@ export function GridEditor({
                     cells.push({ row, col });
                 }
             }
-            selectionChangeRef.current?.(orderedCells(cells));
+            const nextSelection = orderedCells(cells);
+            const nextKey = nextSelection.map(({ row, col }) => `${row}-${col}`).join(',');
+            if (nextKey !== selectionKey) {
+                selectionKey = nextKey;
+                selectionChangeRef.current?.(nextSelection);
+            }
+        };
+        const scheduleUpdate = () => {
+            if (!marqueeRef.current || frame !== null) return;
+            frame = requestAnimationFrame(() => {
+                frame = null;
+                update();
+            });
         };
         const move = (event: PointerEvent) => {
             const drag = marqueeRef.current;
@@ -887,30 +906,41 @@ export function GridEditor({
             event.preventDefault();
             drag.clientX = event.clientX;
             drag.clientY = event.clientY;
-            update();
+            scheduleUpdate();
         };
         const end = () => {
+            cancelFrame();
             const drag = marqueeRef.current;
             marqueeRef.current = null;
+            selectionKey = '';
             setMarquee(null);
             if (drag && scrollRef.current?.hasPointerCapture(drag.pointerId)) scrollRef.current.releasePointerCapture(drag.pointerId);
         };
-        const up = (event: PointerEvent) => { if (event.pointerId === marqueeRef.current?.pointerId) end(); };
+        const up = (event: PointerEvent) => {
+            const drag = marqueeRef.current;
+            if (!drag || event.pointerId !== drag.pointerId) return;
+            drag.clientX = event.clientX;
+            drag.clientY = event.clientY;
+            cancelFrame();
+            update();
+            end();
+        };
+        const cancel = (event: PointerEvent) => { if (event.pointerId === marqueeRef.current?.pointerId) end(); };
         const el = scrollRef.current;
         window.addEventListener('pointermove', move, { capture: true, passive: false });
         window.addEventListener('pointerup', up, true);
-        window.addEventListener('pointercancel', up, true);
-        window.addEventListener('lostpointercapture', up, true);
+        window.addEventListener('pointercancel', cancel, true);
+        window.addEventListener('lostpointercapture', cancel, true);
         window.addEventListener('blur', end);
-        el?.addEventListener('scroll', update);
+        el?.addEventListener('scroll', scheduleUpdate);
         return () => {
             end();
             window.removeEventListener('pointermove', move, true);
             window.removeEventListener('pointerup', up, true);
-            window.removeEventListener('pointercancel', up, true);
-            window.removeEventListener('lostpointercapture', up, true);
+            window.removeEventListener('pointercancel', cancel, true);
+            window.removeEventListener('lostpointercapture', cancel, true);
             window.removeEventListener('blur', end);
-            el?.removeEventListener('scroll', update);
+            el?.removeEventListener('scroll', scheduleUpdate);
         };
     }, []);
 
@@ -1236,6 +1266,8 @@ interface RenderViewProps {
 
 /** 渲染视图：只显示最终效果，等比、无编辑痕迹。 */
 export function RenderView({ rows, fg, bg, size = 148, highlight, onPick, renderSettings }: RenderViewProps) {
+    // Cursor/highlight and color changes must not rebuild every glyph's geometry.
+    const layouts = useMemo(() => rows.map(row => row.map(cell => layoutSentenceCell(cell, dictionary))), [rows]);
     const settings = normalizeRenderSettings(renderSettings, { stroke: fg, background: bg });
     const glyphSize = size * settings.glyphScale;
     const { inset, cellStep, lineGap, letterGap } = sentenceMetrics(glyphSize, settings.lineSpacing, settings.letterSpacing);
@@ -1248,7 +1280,7 @@ export function RenderView({ rows, fg, bg, size = 148, highlight, onPick, render
                     style={{ gap: letterGap, minHeight: cellStep }}
                 >
                     {row.map((cell, colIndex) => {
-                        const layout = layoutSentenceCell(cell, dictionary);
+                        const layout = layouts[rowIndex][colIndex];
                         const selected =
                             highlight?.row === rowIndex && highlight?.col === colIndex;
                         return (

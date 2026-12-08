@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Button, Empty, Input, Segmented, Tag, Typography } from 'antd';
 import { AppstoreOutlined, ClockCircleOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { BASE_WORDS, WORDS, dictionary } from '../data';
@@ -17,7 +17,53 @@ interface Props {
 
 const { Text } = Typography;
 
-export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
+interface WordRowProps {
+    entry: WordEntry;
+    active: boolean;
+    onSelect: Props['onSelect'];
+    onUse: Props['onUse'];
+}
+
+// Search hits are recreated for each query; dictionary entries and callbacks stay stable.
+const PaletteWordRow = memo(function PaletteWordRow({ entry, active, onSelect, onUse }: WordRowProps) {
+    return (
+        <div
+            className={`palette-row${active ? ' keyboard-active' : ''}`}
+            data-word={entry.word}
+            draggable
+            onDragStart={(event) => {
+                event.dataTransfer.setData('text/xing-word', entry.word);
+                event.dataTransfer.setData('text/plain', entry.word);
+                event.dataTransfer.effectAllowed = 'copy';
+            }}
+            onClick={() => onSelect(entry.word)}
+            onDoubleClick={() => onUse(entry.word)}
+            title={`${entry.zh}（${entry.word}）\n${entry.gloss}`}
+        >
+            <WordGlyph key={`${entry.word}`} word={entry.word} size={34} />
+            <div className="palette-row-text">
+                <span className="palette-zh">{entry.zh}</span>
+                <span className="palette-en">{entry.word}</span>
+            </div>
+            <Button
+                className="palette-row-use"
+                icon={<PlusOutlined aria-hidden="true" />}
+                title={`使用${entry.zh}`}
+                aria-label={`使用${entry.zh}`}
+                draggable={false}
+                style={{ marginLeft: 'auto', flexShrink: 0, minHeight: 40 }}
+                onClick={(event) => {
+                    event.stopPropagation();
+                    onUse(entry.word);
+                }}
+            >
+                使用
+            </Button>
+        </div>
+    );
+});
+
+export const Palette = memo(function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
     const [query, setQuery] = useState('');
     const [activeResult, setActiveResult] = useState(0);
     const [tab, setTab] = useState<'base' | 'noted' | 'all'>('base');
@@ -125,40 +171,13 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
                     results.map((hit) => hit.kind === 'noted' ? (
                         <NotedGlyphCard key={`noted:${hit.glyph.key}`} glyph={hit.glyph} variant="row" onUseGlyph={onUseGlyph} />
                     ) : (
-                        <div
+                        <PaletteWordRow
                             key={hit.entry.word}
-                            className={`palette-row${results[activeResult] === hit ? ' keyboard-active' : ''}`}
-                            data-word={hit.entry.word}
-                            draggable
-                            onDragStart={(event) => {
-                                event.dataTransfer.setData('text/xing-word', hit.entry.word);
-                                event.dataTransfer.setData('text/plain', hit.entry.word);
-                                event.dataTransfer.effectAllowed = 'copy';
-                            }}
-                            onClick={() => onSelect(hit.entry.word)}
-                            onDoubleClick={() => onUse(hit.entry.word)}
-                            title={`${hit.entry.zh}（${hit.entry.word}）\n${hit.entry.gloss}`}
-                        >
-                            <WordGlyph key={`${hit.entry.word}`} word={hit.entry.word} size={34} />
-                            <div className="palette-row-text">
-                                <span className="palette-zh">{hit.entry.zh}</span>
-                                <span className="palette-en">{hit.entry.word}</span>
-                            </div>
-                            <Button
-                                className="palette-row-use"
-                                icon={<PlusOutlined aria-hidden="true" />}
-                                title={`使用${hit.entry.zh}`}
-                                aria-label={`使用${hit.entry.zh}`}
-                                draggable={false}
-                                style={{ marginLeft: 'auto', flexShrink: 0, minHeight: 40 }}
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    onUse(hit.entry.word);
-                                }}
-                            >
-                                使用
-                            </Button>
-                        </div>
+                            entry={hit.entry}
+                            active={results[activeResult] === hit}
+                            onSelect={onSelect}
+                            onUse={onUse}
+                        />
                     ))
                 )}
                 {wordCount === 200 || notedCount === 200 ? (
@@ -169,4 +188,4 @@ export function Palette({ recent, notes, onSelect, onUse, onUseGlyph }: Props) {
             </div>
         </div>
     );
-}
+});

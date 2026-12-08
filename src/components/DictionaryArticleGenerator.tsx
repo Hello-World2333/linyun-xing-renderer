@@ -85,6 +85,7 @@ export function DictionaryArticleGenerator({
         if (hit) setDsl(hit.kind === 'word' ? hit.entry.word : hit.glyph.dsl);
     }
 
+    if (!open) return null;
     return (
         <Modal
             title="快速生成字典条目"

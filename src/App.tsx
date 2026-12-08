@@ -69,6 +69,8 @@ import { matchDictionary } from './xing/matching';
 import { sentenceToSvg, shapeToSvg } from './xing/render';
 import { layoutSentenceCell } from './xing/layout';
 import { Palette } from './components/Palette';
+import { useStableCallback } from './components/useStableCallback';
+import { useDeferredSave } from './components/useDeferredSave';
 import {
     CellCanvas,
     FunctionMenu,
@@ -95,13 +97,21 @@ import { dslCellAt, dslCellSpans } from './xing/dslPositions';
 import { MessageLibrary } from './components/MessageLibrary';
 import { DictionaryArticleGenerator } from './components/DictionaryArticleGenerator';
 import { DictionaryArticlesContext } from './components/DictionaryArticleData';
-import { inspectDictionaryArticle, dictionaryArticleIndex } from './xing/dictionaryArticles';
+import { inspectDictionaryArticle, createDictionaryArticleIndexer } from './xing/dictionaryArticles';
 import { ACTIVE_MESSAGE_KEY, readMessages, writeMessages, updateMessageDraft, type XingMessage } from './xing/messages';
 import { moveCellBatch, takeCellBatch, resolveCellBatch, type CellAddress, type CellBatch } from './components/multiselect';
 
 const { Text } = Typography;
 
 const DEFAULT_DSL = '|';
+const APP_THEME = {
+    algorithm: theme.darkAlgorithm,
+    token: {
+        colorPrimary: '#d9b36c', colorBgBase: '#0f0f12', borderRadius: 8,
+        fontFamily: '-apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif',
+    },
+};
+const BUTTON_CONFIG = { autoInsertSpace: false };
 
 /** 本地自动保存的键；改了数据结构就换版本号。 */
 const STORAGE_KEY = 'linyun-xing-renderer.grid.v1';
@@ -302,6 +312,7 @@ export default function App() {
     const [canRedo, setCanRedo] = useState(false);
     const dslEditorRef = useRef<DslEditorHandle>(null);
     const [sourceCursor, setSourceCursor] = useState(0);
+    const sourceSpans = useMemo(() => dslCellSpans(dsl), [dsl]);
     const [sourceSidebarOpen, setSourceSidebarOpen] = useState(false);
     const [sourceSidebarTab, setSourceSidebarTab] = useState('palette');
     const [sourceCommandMode, setSourceCommandMode] = useState<'commands' | 'words' | null>(null);
@@ -320,10 +331,7 @@ export default function App() {
     const [progress, setProgress] = useState(0);
 
     /* ---------- 自动保存到浏览器 ---------- */
-    useEffect(() => {
-        saveRows(rows);
-        setSaved(true);
-    }, [rows]);
+    useDeferredSave(useCallback(() => { saveRows(rows); }, [rows]));
 
     useEffect(() => {
         saveClip(clip);
@@ -342,14 +350,17 @@ export default function App() {
         let cursor = 0;
 
         const step = () => {
-            const end = Math.min(cursor + 90, WORDS.length);
-            for (; cursor < end; cursor += 1) {
+            if (cancelled) return;
+            const started = performance.now();
+            for (; cursor < WORDS.length; cursor += 1) {
                 const entry = WORDS[cursor];
                 try {
                     map.set(entry.word, makeSignature(dictionary.shape(entry.word)));
                 } catch {
                     /* 跳过异常词 */
                 }
+                // Bound startup work by elapsed time, including on slower devices.
+                if (performance.now() - started >= 4) { cursor += 1; break; }
             }
             if (cancelled) return;
             setProgress(cursor / WORDS.length);
@@ -385,9 +396,10 @@ export default function App() {
 
     const notedGlyphs = useMemo(() => getNotedGlyphs(notes), [notes]);
     const articleInspection = useMemo(() => inspectDictionaryArticle(dsl, dictionary), [dsl]);
-    const dictionaryArticles = useMemo(() => dictionaryArticleIndex(
-        [...messages.filter(item => item.id !== activeMessageId), { dsl, updatedAt: new Date().toISOString() }], dictionary,
-    ), [messages, activeMessageId, dsl]);
+    const indexArticles = useMemo(() => createDictionaryArticleIndexer(dictionary), []);
+    const dictionaryArticles = useMemo(() => indexArticles(
+        [...messages.filter(item => item.id !== activeMessageId), { dsl, updatedAt: new Date().toISOString() }],
+    ), [messages, activeMessageId, dsl, indexArticles]);
 
     const match = useMemo<MatchResult | null>(() => {
         if (index === null || selectedShape === null || selectedNode === null) return null;
@@ -1255,15 +1267,22 @@ export default function App() {
         } catch { setMessageError('无法自动保存文章：浏览器存储不可用或空间不足，请导出备份后重试'); return false; }
     }, [messageLibrary.error]);
 
-    // 每次编辑即写入文章库；连同源码和纸面构件一起保存。
+    // Keep the in-memory library current immediately; coalesce disk writes during typing.
+    useDeferredSave(useCallback(() => {
+        if (messageLibrary.error) return;
+        try {
+            window.localStorage.setItem(ACTIVE_MESSAGE_KEY, activeMessageId);
+            writeMessages(window.localStorage, messages);
+            setMessageError(null);
+            setSaved(true);
+        } catch { setMessageError('无法自动保存文章：浏览器存储不可用或空间不足，请导出备份后重试'); }
+    }, [messages, activeMessageId, messageLibrary.error]));
     useEffect(() => {
-        try { window.localStorage.setItem(ACTIVE_MESSAGE_KEY, activeMessageId); }
-        catch { setMessageError('无法保存当前文章标识，请导出备份'); return; }
         if (!messages.some(item => item.id === activeMessageId) && dsl.trim() === '|'
             && rows.length === 1 && rows[0].length === 1 && rows[0][0].kind === 'empty') return;
         const next = updateMessageDraft(messages, activeMessageId, dsl, rows);
-        if (next !== messages) persistMessages(next);
-    }, [rows, dsl, activeMessageId, messages, persistMessages]);
+        if (next !== messages) { setSaved(false); setMessages(next); }
+    }, [rows, dsl, activeMessageId, messages]);
 
     const openMessage = (item: XingMessage) => {
         try {
@@ -1447,24 +1466,25 @@ export default function App() {
         return () => window.removeEventListener('keydown', onKey, true);
     });
 
+    const usePaletteWord = useStableCallback((word: string) => { useWord(word); setMobilePanel('editor'); });
+    const usePaletteGlyph = useStableCallback(useGlyph);
     const palettePanel = (
-        <Palette onUseGlyph={useGlyph} recent={recent} notes={notes}
+        <Palette onUseGlyph={usePaletteGlyph} recent={recent} notes={notes}
             onSelect={setDrawerWord}
-            onUse={(word) => { useWord(word); setMobilePanel('editor'); }} />
+            onUse={usePaletteWord} />
     );
+    const useDictionaryWord = useStableCallback((word: string) => {
+        useWord(word); setMobilePanel('editor'); setDrawerWord(null);
+    });
     const dictionaryPanel = (
         <>
-            <DictionaryPanel onUseGlyph={useGlyph} match={match}
+            <DictionaryPanel onUseGlyph={usePaletteGlyph} match={match}
                 selectedNode={selectedNode} selectedShape={selectedShape}
                 ready={index !== null} notes={notes} noteKey={selectedNoteKey}
                 onSaveNote={saveNote} onExportNotes={exportNotes} onImportNotes={importNotes}
                 selected={selection === null ? '未选中' : `第 ${selection.row + 1} 行 ${selection.col + 1} 列`}
                 onOpen={setDrawerWord}
-                onUse={(word) => {
-                    useWord(word);
-                    setMobilePanel('editor');
-                    setDrawerWord(null);
-                }} />
+                onUse={useDictionaryWord} />
             {index === null && <Text type="secondary" style={{ fontSize: 12 }}>
                 索引建立中 {Math.round(progress * 100)}%
             </Text>}
@@ -1474,19 +1494,8 @@ export default function App() {
     return (
         <DictionaryArticlesContext.Provider value={dictionaryArticles}>
         <ConfigProvider
-            theme={{
-                algorithm: theme.darkAlgorithm,
-                token: {
-                    colorPrimary: '#d9b36c',
-                    colorBgBase: '#0f0f12',
-                    borderRadius: 8,
-                    fontFamily:
-                        '-apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif',
-                }
-            }}
-            button={{
-                autoInsertSpace: false
-            }}
+            theme={APP_THEME}
+            button={BUTTON_CONFIG}
         >
             <AntApp>
                 <div className="app">
@@ -1923,8 +1932,9 @@ export default function App() {
                                     onFormat={formatDsl} onCursorChange={(cursor, text) => {
                                         setSourceCursor(cursor);
                                         if (view === 'source' && !dslError && text === dsl) {
-                                            const at = dslCellAt(text, cursor);
-                                            if (at) setSelection({ ...at, path: [] });
+                                            const at = dslCellAt(text, cursor, sourceSpans);
+                                            if (at) setSelection(current => current?.row === at.row && current.col === at.col && current.path.length === 0
+                                                ? current : { ...at, path: [] });
                                         }
                                     }} error={dslError} notes={notes} />
                                 <div className="dsl-problems" aria-label="XCL 问题面板">
@@ -1941,10 +1951,10 @@ export default function App() {
                                 </div>
                             </div>
                             {view === 'source' && <SourcePreview rows={rows}
-                                highlight={dslError ? null : dslCellAt(dsl, sourceCursor)}
+                                highlight={dslError ? null : dslCellAt(dsl, sourceCursor, sourceSpans)}
                                 renderSettings={renderSettings} onSettingsChange={setRenderSettings}
                                 error={dslError !== null} onPick={(row, col) => {
-                                    const span = dslCellSpans(dsl).find(item => item.row === row && item.col === col);
+                                    const span = sourceSpans.find(item => item.row === row && item.col === col);
                                     if (span) {
                                         setSelection({ row, col, path: [] });
                                         dslEditorRef.current?.focusAt(span.from);
