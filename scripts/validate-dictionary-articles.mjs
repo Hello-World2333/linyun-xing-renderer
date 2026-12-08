@@ -1,0 +1,50 @@
+import { chromium } from '/home/linhui/.cache/pw-scratch/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+const context = await browser.newContext({ viewport: { width: 1600, height: 1080 } });
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', error => errors.push(error.message));
+const glyph = 'lr(water head)';
+try {
+    await page.goto('http://127.0.0.1:5173');
+    await page.evaluate(glyph => localStorage.setItem('linyun-xing-renderer.notes.v1', JSON.stringify({ [glyph]: '测试字形 river_custom' })), glyph);
+    await page.reload();
+    await page.getByText('文章库', { exact: true }).click();
+    await page.getByText('快速生成字典条目', { exact: true }).click();
+    const modal = page.getByRole('dialog', { name: '快速生成字典条目', exact: true });
+    await modal.getByRole('textbox', { name: '完整 XCL 单字', exact: true }).fill(glyph);
+    const expected = `${glyph} line()\n${glyph} be noun line()\n${glyph} de radicial be water and head line()\n line()\n${glyph} de symbol`;
+    assert.equal(await modal.getByRole('textbox', { name: '预览 XCL', exact: true }).inputValue(), expected);
+    await modal.getByRole('textbox', { name: '完整 XCL 单字', exact: true }).fill('head |');
+    await modal.getByRole('alert').waitFor();
+    assert.equal(await modal.getByRole('button', { name: '生成', exact: true }).isDisabled(), true);
+    await modal.getByRole('textbox', { name: '完整 XCL 单字', exact: true }).fill(glyph);
+    await modal.getByRole('button', { name: '生成', exact: true }).click();
+    await modal.waitFor({ state: 'hidden' });
+    await page.getByText('字典条目 · 名词', { exact: true }).waitFor();
+    await page.waitForFunction(expected => JSON.parse(localStorage.getItem('linyun-xing-renderer.messages.v1')).some(item => item.dsl === expected), expected);
+    await page.reload();
+    await page.getByText('字典条目 · 名词', { exact: true }).waitFor();
+    await page.locator('.dict-panel .dictionary-article-data').waitFor();
+    assert.match(await page.locator('.dict-panel .dictionary-article-data').innerText(), /组成部分/);
+    assert.match(await page.locator('.dict-panel .dictionary-article-data').innerText(), /正文/);
+    // Corrupt only the format while retaining valid Xing content, then verify it stays editable.
+    await page.evaluate(() => {
+        const key = 'linyun-xing-renderer.messages.v1';
+        const items = JSON.parse(localStorage.getItem(key));
+        const active = localStorage.getItem('linyun-xing-renderer.active-message.v1');
+        const item = items.find(item => item.id === active);
+        item.dsl = item.dsl.replace('water and head', 'head and water');
+        delete item.draftRows;
+        localStorage.setItem(key, JSON.stringify(items));
+    });
+    await page.reload();
+    await page.getByText(/字典条目格式警告：组成部分行与字形结构不符/).waitFor();
+    assert.equal(await page.locator('.dict-panel .dictionary-article-data').count(), 0);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('linyun-xing-renderer.messages.v1'))[0].dsl.includes('head and water')), true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    assert.deepEqual(errors, []);
+    console.log('PASS generation, invalid glyph rejection, autosave, reload, noted data, warning/raw preservation and mobile layout');
+} finally { await context.close(); await browser.close(); }

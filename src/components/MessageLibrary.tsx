@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
 import { Alert, Button, Empty, Input, Modal, Popconfirm, Space, Tooltip, Typography } from 'antd';
-import { CheckCircleFilled, ClockCircleOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, FileAddOutlined, FolderOpenOutlined, ImportOutlined, SafetyOutlined } from '@ant-design/icons';
+import { CheckCircleFilled, ClockCircleOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, FileAddOutlined, FolderOpenOutlined, ImportOutlined, SafetyOutlined, BookOutlined } from '@ant-design/icons';
 import { dictionary } from '../data';
 import { evalNode, nodeToDsl } from '../xing/dsl';
 import { Glyph } from './Glyph';
 import { exportMessages, importMessages, messageTitle, type XingMessage } from '../xing/messages';
+import { inspectDictionaryArticle } from '../xing/dictionaryArticles';
 import './MessageLibrary.css';
 
 interface Props {
@@ -15,6 +16,7 @@ interface Props {
     onClose: () => void;
     onOpen: (item: XingMessage) => void;
     onNew: () => void;
+    onGenerate: () => void;
     onDelete: (id: string) => void;
     onImport: (items: XingMessage[]) => void;
 }
@@ -42,7 +44,7 @@ function MessageTitle({ dsl }: { dsl: string }) {
     </div>;
 }
 
-export function MessageLibrary({ open, messages, activeId, error, onClose, onOpen, onNew, onDelete, onImport }: Props) {
+export function MessageLibrary({ open, messages, activeId, error, onClose, onOpen, onNew, onGenerate, onDelete, onImport }: Props) {
     const fileInput = useRef<HTMLInputElement>(null);
     const [importError, setImportError] = useState<string | null>(null);
     const [query, setQuery] = useState('');
@@ -53,6 +55,7 @@ export function MessageLibrary({ open, messages, activeId, error, onClose, onOpe
         <div className="library-toolbar">
             <Button type="primary" icon={<FileAddOutlined />} onClick={onNew} disabled={!!error}>新建文章</Button>
             <Space wrap>
+                <Button icon={<BookOutlined />} onClick={onGenerate} disabled={!!error}>快速生成字典条目</Button>
                 <Button icon={<ImportOutlined />} onClick={() => fileInput.current?.click()}>导入</Button>
                 <Button icon={<DownloadOutlined />} disabled={!messages.length} onClick={() => download(exportMessages(messages), 'xing-messages.json', 'application/json')}>备份全部</Button>
             </Space>
@@ -76,6 +79,8 @@ export function MessageLibrary({ open, messages, activeId, error, onClose, onOpe
                 </Tooltip>
                 <button type="button" className="message-open" aria-label={item.id === activeId ? '继续编辑当前文章' : '打开文章'} onClick={() => onOpen(item)} disabled={!!error}>
                     <MessageTitle dsl={item.dsl} />
+                    {inspectDictionaryArticle(item.dsl, dictionary)?.article && <Typography.Text type="secondary">字典条目</Typography.Text>}
+                    {inspectDictionaryArticle(item.dsl, dictionary)?.warning && <Typography.Text type="warning">字典条目格式警告</Typography.Text>}
                     <span className="message-time"><ClockCircleOutlined /> {new Date(item.updatedAt).toLocaleString()}</span>
                 </button>
                 <Space className="message-actions" size={2}>

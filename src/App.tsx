@@ -93,6 +93,9 @@ import { SourceCommands } from './components/SourceCommands';
 import { SourcePreview } from './components/SourcePreview';
 import { dslCellAt, dslCellSpans } from './xing/dslPositions';
 import { MessageLibrary } from './components/MessageLibrary';
+import { DictionaryArticleGenerator } from './components/DictionaryArticleGenerator';
+import { DictionaryArticlesContext } from './components/DictionaryArticleData';
+import { inspectDictionaryArticle, dictionaryArticleIndex } from './xing/dictionaryArticles';
 import { ACTIVE_MESSAGE_KEY, readMessages, writeMessages, updateMessageDraft, type XingMessage } from './xing/messages';
 import { moveCellBatch, takeCellBatch, resolveCellBatch, type CellAddress, type CellBatch } from './components/multiselect';
 
@@ -276,6 +279,7 @@ export default function App() {
     const [hwOpen, setHwOpen] = useState(false);
     const [unitsOpen, setUnitsOpen] = useState(false);
     const [libraryOpen, setLibraryOpen] = useState(false);
+    const [articleGeneratorOpen, setArticleGeneratorOpen] = useState(false);
     const [messageError, setMessageError] = useState<string | null>(null);
     const [messageLibrary] = useState(() => {
         try { return { items: readMessages(window.localStorage), error: null }; }
@@ -380,6 +384,10 @@ export default function App() {
     }, [selectedCell, selectedNode]);
 
     const notedGlyphs = useMemo(() => getNotedGlyphs(notes), [notes]);
+    const articleInspection = useMemo(() => inspectDictionaryArticle(dsl, dictionary), [dsl]);
+    const dictionaryArticles = useMemo(() => dictionaryArticleIndex(
+        [...messages.filter(item => item.id !== activeMessageId), { dsl, updatedAt: new Date().toISOString() }], dictionary,
+    ), [messages, activeMessageId, dsl]);
 
     const match = useMemo<MatchResult | null>(() => {
         if (index === null || selectedShape === null || selectedNode === null) return null;
@@ -1464,6 +1472,7 @@ export default function App() {
     );
 
     return (
+        <DictionaryArticlesContext.Provider value={dictionaryArticles}>
         <ConfigProvider
             theme={{
                 algorithm: theme.darkAlgorithm,
@@ -1533,6 +1542,8 @@ export default function App() {
                     </header>
 
                     {messageError && <Alert showIcon type="error" title={messageError} />}
+                    {articleInspection?.warning && <Alert showIcon type="warning" title={`字典条目格式警告：${articleInspection.warning}`} description="文章保留原样显示；修正格式后将自动识别为字典数据。" />}
+                    {articleInspection?.article && <div role="status"><Tag color="gold">字典条目 · {articleInspection.article.typeLabel}</Tag></div>}
                     <main className={`app-grid${view === 'source' ? ' source-workspace' : ''}`} data-mobile-panel={mobilePanel}>
                         {view !== 'source' && <section className="col col-left">
                             {palettePanel}
@@ -1998,10 +2009,18 @@ export default function App() {
                     <MessageLibrary open={libraryOpen} messages={messages} activeId={activeMessageId}
                         error={messageError ?? messageLibrary.error}
                         onClose={() => setLibraryOpen(false)} onOpen={openMessage} onNew={newMessage}
+                        onGenerate={() => { setLibraryOpen(false); setArticleGeneratorOpen(true); }}
                         onDelete={id => {
                             if (persistMessages(messages.filter(item => item.id !== id)) && id === activeMessageId) newMessage();
                         }}
                         onImport={incoming => { persistMessages([...messages, ...incoming]); }} />
+                    <DictionaryArticleGenerator open={articleGeneratorOpen} onClose={() => setArticleGeneratorOpen(false)}
+                        initialDsl={selectedNode && selectedNode.kind !== 'blank' ? nodeToDsl(selectedNode) : null} notes={notes}
+                        onGenerate={content => {
+                            const now = new Date().toISOString();
+                            const item: XingMessage = { id: crypto.randomUUID(), dsl: content, createdAt: now, updatedAt: now };
+                            if (persistMessages([...messages, item])) openMessage(item);
+                        }} />
                     <UnitConverter open={unitsOpen} onClose={() => setUnitsOpen(false)} />
                     <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
                     <HandwritingSearch
@@ -2015,6 +2034,7 @@ export default function App() {
                 </div>
             </AntApp>
         </ConfigProvider>
+        </DictionaryArticlesContext.Provider>
     );
 }
 

@@ -1,4 +1,8 @@
+import { useContext } from 'react';
 import { Button, Tag } from 'antd';
+import { nodeKey } from '../xing/dsl';
+import { dictionary } from '../data';
+import { DictionaryArticleData, DictionaryArticlesContext } from './DictionaryArticleData';
 import { EditOutlined, PlusOutlined } from '@ant-design/icons';
 import type { NotedGlyph } from '../xing/notedGlyphs';
 import { Glyph } from './Glyph';
@@ -9,6 +13,7 @@ export function NotedGlyphCard({ glyph, onUseGlyph, variant = 'card' }: {
     onUseGlyph: (dsl: string) => void;
     variant?: 'row' | 'card' | 'exact';
 }) {
+    const article = useContext(DictionaryArticlesContext).get(nodeKey(glyph.node, dictionary));
     const row = variant === 'row';
     const exact = variant === 'exact';
     return (
@@ -42,6 +47,7 @@ export function NotedGlyphCard({ glyph, onUseGlyph, variant = 'card' }: {
                 <div className={row ? 'palette-zh' : exact ? 'exact-note' : 'entry-card-note'} title={glyph.note}>
                     <EditOutlined aria-hidden="true" /> {glyph.note}
                 </div>
+                {article && <DictionaryArticleData article={article} />}
             </div>
             <Button
                 size={row ? 'middle' : 'small'}
