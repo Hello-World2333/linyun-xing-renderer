@@ -13,7 +13,13 @@ try {
     await page.getByText('文章库', { exact: true }).click();
     await page.getByText('快速生成字典条目', { exact: true }).click();
     const modal = page.getByRole('dialog', { name: '快速生成字典条目', exact: true });
-    await modal.getByRole('textbox', { name: '完整 XCL 单字', exact: true }).fill(glyph);
+    const search = modal.getByRole('combobox', { name: '搜索内置文字或备注字形' });
+    await search.fill('river_custom');
+    const results = modal.getByRole('listbox', { name: '字形搜索结果' });
+    assert.equal(await results.getByRole('option').count(), 1);
+    await search.press('Enter');
+    assert.match(await modal.getByRole('status', { name: '已选字形' }).innerText(), /测试字形/);
+    await modal.getByText('高级：自定义 XCL', { exact: true }).click();
     const expected = `${glyph} line()\n${glyph} be noun line()\n${glyph} de radicial be water and head line()\n line()\n${glyph} de symbol`;
     assert.equal(await modal.getByRole('textbox', { name: '预览 XCL', exact: true }).inputValue(), expected);
     await modal.getByRole('textbox', { name: '完整 XCL 单字', exact: true }).fill('head |');
@@ -41,6 +47,11 @@ try {
     });
     await page.reload();
     await page.getByText(/字典条目格式警告：组成部分行与字形结构不符/).waitFor();
+    const warning = page.getByRole('alert').filter({ hasText: '字典条目格式警告' });
+    assert.match(await warning.innerText(), /预期：第 3 行：lr\(water head\) de radicial be water and head/);
+    assert.equal(await warning.getByText('文章保留原样显示；修正格式后将自动识别为字典数据。').count(), 0);
+    const box = await warning.boundingBox();
+    assert.ok(box.x >= 14 && box.x + box.width <= 1586);
     assert.equal(await page.locator('.dict-panel .dictionary-article-data').count(), 0);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('linyun-xing-renderer.messages.v1'))[0].dsl.includes('head and water')), true);
     await page.setViewportSize({ width: 390, height: 844 });

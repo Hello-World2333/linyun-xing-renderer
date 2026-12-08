@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, Input, Modal, Select, Typography } from 'antd';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Alert, Collapse, Empty, Input, Modal, Segmented, Select, Tag, Typography } from 'antd';
 import { dictionary, WORDS } from '../data';
 import { DICTIONARY_ARTICLE_TYPES, generateDictionaryArticle } from '../xing/dictionaryArticles';
-import { getNotedGlyphs } from '../xing/notedGlyphs';
+import { isSingleGlyph, parseDsl } from '../xing/dsl';
+import { evaluateUserNode } from '../xing/glyphValidation';
+import { getNotedGlyphs, searchGlyphs } from '../xing/notedGlyphs';
+import { Glyph, WordGlyph } from './Glyph';
 
 export interface DictionaryArticleGeneratorProps {
     open: boolean;
@@ -21,26 +24,52 @@ export function DictionaryArticleGenerator({
 }: DictionaryArticleGeneratorProps) {
     const [dsl, setDsl] = useState(initialDsl ?? WORDS[0]?.word ?? '');
     const [type, setType] = useState('noun');
+    const [query, setQuery] = useState('');
+    const [category, setCategory] = useState('all');
+    const [activeIndex, setActiveIndex] = useState(0);
+    const [advancedKeys, setAdvancedKeys] = useState<string[]>([]);
+    const listRef = useRef<HTMLDivElement>(null);
+    const id = useId();
+    const listId = `${id}-results`;
+    const hintId = `${id}-hint`;
 
     useEffect(() => {
         if (open) {
             setDsl(initialDsl ?? WORDS[0]?.word ?? '');
             setType('noun');
+            setQuery('');
+            setCategory('all');
+            setActiveIndex(0);
+            setAdvancedKeys([]);
         }
     }, [open, initialDsl]);
 
-    const options = useMemo(() => [
-        ...WORDS.map(entry => ({
-            value: entry.word,
-            label: `内置 · ${entry.zh} (${entry.word})`,
-            searchText: `${entry.word} ${entry.zh} ${entry.gloss} ${entry.en} ${entry.note} ${notes[entry.word] ?? ''}`,
-        })),
-        ...getNotedGlyphs(notes).map(glyph => ({
-            value: glyph.dsl,
-            label: `备注 · ${glyph.note} (${glyph.dsl})`,
-            searchText: `${glyph.note} ${glyph.key} ${glyph.dsl}`,
-        })),
-    ], [notes]);
+    const notedGlyphs = useMemo(() => getNotedGlyphs(notes), [notes]);
+    const results = useMemo(() => searchGlyphs(
+        query,
+        category === 'noted' ? [] : WORDS,
+        category === 'builtin' ? [] : notedGlyphs,
+        notes,
+        60,
+    ), [query, category, notedGlyphs, notes]);
+    const selectedIndex = results.length ? Math.min(activeIndex, results.length - 1) : -1;
+
+    useEffect(() => {
+        if (open && selectedIndex >= 0) {
+            listRef.current?.children[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+        }
+    }, [open, query, category, selectedIndex]);
+
+    const selected = useMemo(() => {
+        const entry = dictionary.get(dsl);
+        const noted = notedGlyphs.find(glyph => glyph.dsl === dsl || glyph.key === dsl);
+        let shape = null;
+        try {
+            const nodes = parseDsl(dsl, dictionary);
+            if (isSingleGlyph(nodes)) shape = evaluateUserNode(nodes[0], dictionary);
+        } catch { /* Generation preview below reports invalid input. */ }
+        return { shape, label: entry?.zh || noted?.note || '自定义字形', note: notes[dsl] || noted?.note || entry?.note };
+    }, [dsl, notedGlyphs, notes]);
 
     const preview = useMemo(() => {
         if (!open) return { dsl: '', error: '' };
@@ -50,6 +79,11 @@ export function DictionaryArticleGenerator({
             return { dsl: '', error: error instanceof Error ? error.message : '无法生成字典条目' };
         }
     }, [open, dsl, type]);
+
+    function selectResult(index: number) {
+        const hit = results[index];
+        if (hit) setDsl(hit.kind === 'word' ? hit.entry.word : hit.glyph.dsl);
+    }
 
     return (
         <Modal
@@ -67,29 +101,114 @@ export function DictionaryArticleGenerator({
             width={720}
         >
             <div style={{ display: 'grid', gap: 12 }}>
-                <label htmlFor="dictionary-article-word">内置文字或备注字形</label>
-                <Select
-                    id="dictionary-article-word"
-                    aria-label="内置文字或备注字形"
-                    showSearch
-                    placeholder="搜索词名、中文释义或备注"
-                    value={options.some(option => option.value === dsl) ? dsl : undefined}
-                    options={options}
-                    filterOption={(input, option) => (option?.searchText ?? '').toLowerCase().includes(input.toLowerCase())}
-                    onChange={setDsl}
-                    style={{ width: '100%' }}
-                />
-                <label htmlFor="dictionary-article-dsl">完整 XCL 单字</label>
+                <label htmlFor={`${id}-search`}>内置文字或备注字形</label>
                 <Input
-                    id="dictionary-article-dsl"
-                    aria-label="完整 XCL 单字"
-                    value={dsl}
-                    onChange={event => setDsl(event.target.value)}
-                    placeholder="输入内置词名或自定义组合的完整 XCL"
-                    spellCheck={false}
-                    status={preview.error ? 'error' : undefined}
+                    id={`${id}-search`}
+                    aria-label="搜索内置文字或备注字形"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={open}
+                    aria-controls={listId}
+                    aria-activedescendant={selectedIndex >= 0 ? `${id}-option-${selectedIndex}` : undefined}
+                    aria-describedby={hintId}
+                    placeholder="搜索词名、中文释义或备注"
+                    value={query}
+                    allowClear
+                    onChange={event => { setQuery(event.target.value); setActiveIndex(0); }}
+                    onKeyDown={event => {
+                        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                            event.preventDefault();
+                            if (results.length) setActiveIndex((selectedIndex + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length);
+                        } else if (event.key === 'Enter') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            selectResult(selectedIndex);
+                        }
+                    }}
                 />
-                <Typography.Text type="secondary">可选择已有文字，也可直接输入自定义组合。</Typography.Text>
+                <Segmented
+                    block
+                    aria-label="选字分类"
+                    value={category}
+                    options={[
+                        { label: '全部', value: 'all' },
+                        { label: '内置文字', value: 'builtin' },
+                        { label: '备注字形', value: 'noted' },
+                    ]}
+                    onChange={value => { setCategory(value); setActiveIndex(0); }}
+                />
+                <div
+                    ref={listRef}
+                    id={listId}
+                    role="listbox"
+                    aria-label="字形搜索结果"
+                    className="source-command-list"
+                    style={{ maxHeight: 240, margin: 0 }}
+                >
+                    {results.map((hit, index) => {
+                        const value = hit.kind === 'word' ? hit.entry.word : hit.glyph.dsl;
+                        const label = hit.kind === 'word' ? hit.entry.zh || hit.entry.word : hit.glyph.note;
+                        const note = hit.kind === 'word' ? notes[hit.entry.word] || hit.entry.note : undefined;
+                        return (
+                            <button
+                                key={hit.kind === 'word' ? `word:${hit.entry.word}` : `noted:${hit.glyph.key}`}
+                                id={`${id}-option-${index}`}
+                                type="button"
+                                role="option"
+                                aria-selected={value === dsl}
+                                tabIndex={-1}
+                                className={`source-command-item${index === selectedIndex ? ' is-active' : ''}`}
+                                onMouseDown={event => event.preventDefault()}
+                                onMouseEnter={() => setActiveIndex(index)}
+                                onClick={() => selectResult(index)}
+                            >
+                                <span className="source-command-glyph" aria-hidden="true">
+                                    {hit.kind === 'word' ? <WordGlyph word={value} size={40} /> : <Glyph shape={hit.glyph.shape} size={40} />}
+                                </span>
+                                <span className="source-command-text">
+                                    <span className="source-command-label"><Tag>{hit.kind === 'word' ? '内置' : '备注'}</Tag>{label}</span>
+                                    <span className="source-command-detail">{value}</span>
+                                    {note && <span className="source-command-note">备注：{note}</span>}
+                                </span>
+                                {value === dsl && <Tag color="gold">已选</Tag>}
+                            </button>
+                        );
+                    })}
+                </div>
+                {!results.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={category === 'noted' && !notedGlyphs.length ? '暂无备注字形，可在高级区输入自定义 XCL' : '没有匹配结果，换个关键词试试'} />}
+                <div id={hintId} className="source-command-hint">↑ ↓ 浏览 · Enter 选中 · 每类最多显示 60 条，输入关键词可缩小范围</div>
+                <div role="status" aria-label="已选字形" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12, border: '1px solid #d9b36c', borderRadius: 6 }}>
+                    {selected.shape && <Glyph shape={selected.shape} size={64} style={{ flexShrink: 0 }} />}
+                    <div className="source-command-text">
+                        <Typography.Text type="secondary">已选字形</Typography.Text>
+                        <span className="source-command-label">{selected.label}</span>
+                        <span className="source-command-detail">{dsl || '尚未选择'}</span>
+                        {selected.note && <span className="source-command-note">备注：{selected.note}</span>}
+                    </div>
+                </div>
+                <Collapse
+                    size="small"
+                    activeKey={advancedKeys}
+                    onChange={keys => setAdvancedKeys(typeof keys === 'string' ? [keys] : keys)}
+                    items={[{
+                        key: 'custom',
+                        label: '高级：自定义 XCL',
+                        children: <div style={{ display: 'grid', gap: 8 }}>
+                            <label htmlFor={`${id}-dsl`}>完整 XCL 单字</label>
+                            <Input
+                                id={`${id}-dsl`}
+                                aria-label="完整 XCL 单字"
+                                value={dsl}
+                                onChange={event => setDsl(event.target.value)}
+                                placeholder="输入内置词名或自定义组合的完整 XCL"
+                                spellCheck={false}
+                                status={preview.error ? 'error' : undefined}
+                            />
+                            <Typography.Text type="secondary">修改后直接更新已选字形与生成预览。</Typography.Text>
+                        </div>,
+                    }]}
+                />
                 <label htmlFor="dictionary-article-type">条目类型</label>
                 <Select
                     id="dictionary-article-type"
