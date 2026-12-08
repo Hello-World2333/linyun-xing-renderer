@@ -46,7 +46,7 @@ const PaletteWordRow = memo(function PaletteWordRow({ entry, active, onSelect, o
                 <span className="palette-zh">{entry.zh}</span>
                 <span className="palette-en">{entry.word}</span>
             </div>
-            <OpenDictionaryArticleButton node={{ kind: 'word', word: entry.word }} onOpenWord={onSelect} compact />
+            <OpenDictionaryArticleButton node={{ kind: 'word', word: entry.word }} compact />
             <Button
                 className="palette-row-use"
                 icon={<PlusOutlined aria-hidden="true" />}
