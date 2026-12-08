@@ -46,21 +46,21 @@ const PaletteWordRow = memo(function PaletteWordRow({ entry, active, onSelect, o
                 <span className="palette-zh">{entry.zh}</span>
                 <span className="palette-en">{entry.word}</span>
             </div>
-            <OpenDictionaryArticleButton node={{ kind: 'word', word: entry.word }} compact />
-            <Button
-                className="palette-row-use"
-                icon={<PlusOutlined aria-hidden="true" />}
-                title={`使用${entry.zh}`}
-                aria-label={`使用${entry.zh}`}
-                draggable={false}
-                style={{ marginLeft: 'auto', flexShrink: 0, minHeight: 40 }}
-                onClick={(event) => {
-                    event.stopPropagation();
-                    onUse(entry.word);
-                }}
-            >
-                使用
-            </Button>
+            <div className="palette-row-actions">
+                <OpenDictionaryArticleButton node={{ kind: 'word', word: entry.word }} compact />
+                <Button
+                    className="palette-row-use"
+                    icon={<PlusOutlined aria-hidden="true" />}
+                    title={`使用${entry.zh}`}
+                    aria-label={`使用${entry.zh}`}
+                    draggable={false}
+                    style={{ flexShrink: 0, width: 40, minWidth: 40, height: 40, padding: 0 }}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        onUse(entry.word);
+                    }}
+                />
+            </div>
         </div>
     );
 });

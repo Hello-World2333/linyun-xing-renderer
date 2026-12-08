@@ -14,13 +14,24 @@
     max-width: 100%;
 }
 
-.palette-row > .open-dictionary-article {
+.palette-row > .open-dictionary-article,
+.palette-row-actions {
     flex-shrink: 0;
 }
 
-.entry-card > .open-dictionary-article {
-    max-width: 100%;
-    height: auto;
-    min-height: 24px;
-    white-space: normal;
+.palette-row-actions,
+.dictionary-card-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+}
+
+.dictionary-card-actions .entry-card-use {
+    position: static;
+}
+
+.dictionary-card-actions > .ant-btn {
+    flex-shrink: 0;
 }

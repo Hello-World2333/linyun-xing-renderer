@@ -19,7 +19,7 @@ export function OpenDictionaryArticleButton({ node, compact = false }: {
 
     return <Button
         size={compact ? 'middle' : 'small'}
-        style={compact ? { minHeight: 40 } : undefined}
+        style={compact ? { width: 40, minWidth: 40, height: 40, padding: 0 } : undefined}
         className="open-dictionary-article"
         icon={<BookOutlined aria-hidden="true" />}
         title="打开字典条目"
@@ -31,5 +31,5 @@ export function OpenDictionaryArticleButton({ node, compact = false }: {
             event.stopPropagation();
             openArticle?.(article);
         }}
-    >{compact ? '词条' : '打开字典条目'}</Button>;
+    >{compact ? null : '词条'}</Button>;
 }

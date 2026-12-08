@@ -70,21 +70,21 @@ const EntryCard = memo(function EntryCard({
                     />
                 </div>
             ) : null}
-            <OpenDictionaryArticleButton node={{ kind: 'word', word: entry.word }} />
-            <Button
-                size="small"
-                type="link"
-                className="entry-card-use"
-                icon={<PlusOutlined aria-hidden="true" />}
-                aria-label={`使用${entry.zh}`}
-                title={`使用${entry.zh}`}
-                onClick={(event) => {
-                    event.stopPropagation();
-                    onUse(entry.word);
-                }}
-            >
-                使用
-            </Button>
+            <div className="dictionary-card-actions">
+                <OpenDictionaryArticleButton node={{ kind: 'word', word: entry.word }} />
+                <Button
+                    size="small"
+                    type="link"
+                    className="entry-card-use"
+                    icon={<PlusOutlined aria-hidden="true" />}
+                    aria-label={`使用${entry.zh}`}
+                    title={`使用${entry.zh}`}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        onUse(entry.word);
+                    }}
+                >使用</Button>
+            </div>
         </div>
     );
 });
@@ -177,15 +177,11 @@ export const DictionaryPanel = memo(function DictionaryPanel({
                                 {notes[exact.word] !== undefined && notes[exact.word] !== '' ? (
                                     <div className="exact-note">✎ {notes[exact.word]}</div>
                                 ) : null}
-                                <Space size={6}>
-                                    <Button size="small" type="primary" icon={<PlusOutlined aria-hidden="true" />} title="写到选中格" onClick={() => onUse(exact.word)}>
-                                        使用
-                                    </Button>
-                                    <Button size="small" icon={<InfoCircleOutlined aria-hidden="true" />} onClick={() => onOpen(exact.word)}>
-                                        查看词条
-                                    </Button>
+                                <div className="dictionary-card-actions">
+                                    <Button size="small" type="primary" icon={<PlusOutlined aria-hidden="true" />} title="写到选中格" aria-label={`使用${exact.zh}`} onClick={() => onUse(exact.word)}>使用</Button>
+                                    <Button size="small" icon={<InfoCircleOutlined aria-hidden="true" />} title="查看词条" aria-label="查看词条" onClick={() => onOpen(exact.word)}>查看词条</Button>
                                     <OpenDictionaryArticleButton node={{ kind: 'word', word: exact.word }} />
-                                </Space>
+                                </div>
                             </div>
                         ) : null}
                         {notedMatches.map((glyph) => (

@@ -51,23 +51,23 @@ export function NotedGlyphCard({ glyph, onUseGlyph, variant = 'card' }: {
                 </div>
                 {!row && article && <DictionaryArticleData article={article} />}
             </div>
-            <OpenDictionaryArticleButton node={glyph.node} compact={row} />
-            <Button
-                size={row ? 'middle' : 'small'}
-                type={row ? 'default' : exact ? 'primary' : 'link'}
-                className={row ? 'palette-row-use' : exact ? undefined : 'entry-card-use'}
-                draggable={false}
-                icon={<PlusOutlined aria-hidden="true" />}
-                title={`使用备注字形：${glyph.note}`}
-                aria-label={`使用备注字形：${glyph.note}`}
-                style={row ? { marginLeft: 'auto', flexShrink: 0, minHeight: 40 } : undefined}
-                onClick={(event) => {
-                    event.stopPropagation();
-                    onUseGlyph(glyph.dsl);
-                }}
-            >
-                使用
-            </Button>
+            <div className={row ? 'palette-row-actions' : 'dictionary-card-actions'}>
+                <OpenDictionaryArticleButton node={glyph.node} compact={row} />
+                <Button
+                    size={row ? 'middle' : 'small'}
+                    type={row ? 'default' : exact ? 'primary' : 'link'}
+                    className={row ? 'palette-row-use' : exact ? undefined : 'entry-card-use'}
+                    draggable={false}
+                    icon={<PlusOutlined aria-hidden="true" />}
+                    title={`使用备注字形：${glyph.note}`}
+                    aria-label={`使用备注字形：${glyph.note}`}
+                    style={row ? { flexShrink: 0, width: 40, minWidth: 40, height: 40, padding: 0 } : undefined}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        onUseGlyph(glyph.dsl);
+                    }}
+                >{row ? null : '使用'}</Button>
+            </div>
         </div>
     );
 }
