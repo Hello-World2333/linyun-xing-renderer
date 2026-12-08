@@ -6,7 +6,7 @@ export const DICTIONARY_ARTICLE_TYPES = [
     { value: 'noun', label: '名词' }, { value: 'verb', label: '动词' },
     { value: 'adj', label: '形容词' }, { value: 'num', label: '数词' },
     { value: 'linkword', label: '连接词' }, { value: 'changeword', label: '变化词' },
-    { value: 'number', label: '数' }, { value: 'token', label: '符号（不是词）' },
+    { value: 'number', label: '数' }, { value: 'token', label: '不是词' },
 ];
 export interface DictionaryArticle {
     glyph: Node;
@@ -16,7 +16,15 @@ export interface DictionaryArticle {
     components: Node[];
     body: Node[][];
 }
-export interface DictionaryArticleInspection { article?: DictionaryArticle; warning?: string }
+export interface DictionaryArticleInspection { article?: DictionaryArticle; warning?: string; expected?: string }
+
+class ArticleFormatError extends Error {
+    readonly expected: string;
+    constructor(message: string, expected: string) {
+        super(message);
+        this.expected = expected;
+    }
+}
 
 function splitLines(nodes: Node[]): Node[][] {
     const rows: Node[][] = [[]];
@@ -65,32 +73,42 @@ export function inspectDictionaryArticle(dsl: string, dictionary: Dictionary): D
         const key = nodeKey(glyph, dictionary);
         const same = (a: Node, b: Node) => nodeKey(a, dictionary) === nodeKey(b, dictionary);
         const word = (node: Node | undefined, name: string) => node?.kind === 'word' && node.word === name;
+        const x = nodeToDsl(glyph);
+        const typeExpected = `第 2 行：${x} be 类型；或 ${x} benot word。类型可选：${DICTIONARY_ARTICLE_TYPES.filter(item => item.value !== 'token').map(item => item.value).join('、')}`;
         const typeRow = rows[1] ?? [];
-        if (!typeRow[0] || !same(typeRow[0], glyph)) throw new Error('词性行必须以标题字形开头');
+        if (!typeRow.length || typeRow.every(node => node.kind === 'blank')) throw new ArticleFormatError('缺少词性行', typeExpected);
+        if (!same(typeRow[0], glyph)) throw new ArticleFormatError('词性行必须以标题字形开头', typeExpected);
         let types: string[];
         if (typeRow.length === 3 && word(typeRow[1], 'benot') && word(typeRow[2], 'word')) types = ['token'];
         else {
-            if (!word(typeRow[1], 'be') || typeRow.length < 3) throw new Error('词性行应为「x be 类型」或「x benot word」');
+            if (!word(typeRow[1], 'be') || typeRow.length < 3) throw new ArticleFormatError('词性行格式不符', typeExpected);
             types = typeRow.slice(2).map(node => node.kind === 'word' ? node.word : '');
-            if (types.some(type => type === 'token' || !DICTIONARY_ARTICLE_TYPES.some(item => item.value === type))) throw new Error('词性行含有不支持的类型');
+            if (types.some(type => type === 'token' || !DICTIONARY_ARTICLE_TYPES.some(item => item.value === type))) throw new ArticleFormatError('词性行含有不支持的类型', typeExpected);
         }
         const components = articleComponents(glyph, dictionary);
         let bodyStart = 2;
         if (components.length || types[0] !== 'token') {
-            const expected = parseDsl(components.length
-                ? `${nodeToDsl(glyph)} de radicial be ${components.map(nodeToDsl).join(' and ')}`
-                : `${nodeToDsl(glyph)} be basic radicial`, dictionary);
+            const expectedDsl = components.length
+                ? `${x} de radicial be ${components.map(nodeToDsl).join(' and ')}`
+                : `${x} be basic radicial`;
+            const expected = parseDsl(expectedDsl, dictionary);
             const actual = rows[2] ?? [];
-            if (actual.length !== expected.length || !actual.every((node, index) => same(node, expected[index]))) throw new Error('组成部分行与字形结构不符');
+            const hint = `第 3 行：${expectedDsl}`;
+            if (!actual.length || actual.every(node => node.kind === 'blank')
+                || !actual.some(node => word(node, 'radicial'))) throw new ArticleFormatError('缺少组成部分行', hint);
+            if (actual.length !== expected.length || !actual.every((node, index) => same(node, expected[index]))) throw new ArticleFormatError('组成部分行与字形结构不符', hint);
             bodyStart++;
         }
-        if (!rows[bodyStart] || rows[bodyStart].length !== 0) throw new Error('组成部分与正文之间需要一个空行');
+        if (!rows[bodyStart] || rows[bodyStart].length !== 0) throw new ArticleFormatError('正文前缺少空行', `第 ${bodyStart + 1} 行应为空行：在上一行末尾使用 line() line()，再开始正文。`);
         const body = rows.slice(bodyStart + 1);
-        if (!body.some(row => row.some(node => node.kind !== 'blank'))) throw new Error('字典条目需要正文');
+        if (!body.some(row => row.some(node => node.kind !== 'blank'))) throw new ArticleFormatError('缺少正文', `第 ${bodyStart + 2} 行起填写正文，例如：${x} de symbol`);
         for (const row of rows) for (const node of row) if (node.kind !== 'blank') evaluateUserNode(node, dictionary);
         return { article: { glyph, key, types, typeLabel: types.map(type => DICTIONARY_ARTICLE_TYPES.find(item => item.value === type)!.label).join('、'), components, body } };
     } catch (error) {
-        return { warning: error instanceof Error ? error.message : '字典条目格式不合法' };
+        return {
+            warning: error instanceof Error ? error.message : '字典条目格式不合法',
+            expected: error instanceof ArticleFormatError ? error.expected : `请使用合法 XCL：${nodeToDsl(title[0])} line() 词性行 line() 组成部分行 line() line() 正文。`,
+        };
     }
 }
 

@@ -38,6 +38,18 @@ test('only a complete single glyph title triggers recognition; invalid format wa
     assert.throws(() => generateDictionaryArticle('head |', 'noun', dictionary));
     assert.throws(() => generateDictionaryArticle('head', 'unknown', dictionary));
 });
+test('format diagnostics distinguish missing lines and provide exact expected content', () => {
+    const missing = inspectDictionaryArticle('bubble line() bubble be noun line() line() bubble de symbol', dictionary);
+    assert.equal(missing.warning, '缺少组成部分行');
+    assert.equal(missing.expected, '第 3 行：bubble de radicial be circle and air');
+    const wrong = inspectDictionaryArticle(generateDictionaryArticle('bubble', 'noun', dictionary).replace('circle and air', 'air and circle'), dictionary);
+    assert.equal(wrong.warning, '组成部分行与字形结构不符');
+    assert.equal(wrong.expected, missing.expected);
+    const noType = inspectDictionaryArticle('bubble', dictionary);
+    assert.equal(noType.warning, '缺少词性行');
+    assert.match(noType.expected, /bubble be 类型/);
+    assert.equal(DICTIONARY_ARTICLE_TYPES.find(item => item.value === 'token').label, '不是词');
+});
 test('latest valid article wins and an invalid article never supplies data', () => {
     const dsl = generateDictionaryArticle('lr(water head)', 'noun', dictionary);
     const index = dictionaryArticleIndex([{ dsl, updatedAt: '1' }, { dsl: dsl.replace('be noun', 'be verb'), updatedAt: '2' }, { dsl: 'lr(water head)', updatedAt: '3' }], dictionary);

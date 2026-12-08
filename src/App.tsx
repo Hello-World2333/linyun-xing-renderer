@@ -1542,7 +1542,9 @@ export default function App() {
                     </header>
 
                     {messageError && <Alert showIcon type="error" title={messageError} />}
-                    {articleInspection?.warning && <Alert showIcon type="warning" title={`字典条目格式警告：${articleInspection.warning}`} description="文章保留原样显示；修正格式后将自动识别为字典数据。" />}
+                    {articleInspection?.warning && <Alert showIcon type="warning" style={{ margin: '14px 14px 0' }}
+                        title={`字典条目格式警告：${articleInspection.warning}`}
+                        description={<div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>预期：{articleInspection.expected}</div>} />}
                     {articleInspection?.article && <div role="status"><Tag color="gold">字典条目 · {articleInspection.article.typeLabel}</Tag></div>}
                     <main className={`app-grid${view === 'source' ? ' source-workspace' : ''}`} data-mobile-panel={mobilePanel}>
                         {view !== 'source' && <section className="col col-left">
