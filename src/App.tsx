@@ -81,6 +81,7 @@ import {
     type NodeRef,
 } from './components/GridEditor';
 import { ClipboardEditor } from './components/ClipboardEditor';
+import { Changelog } from './components/Changelog';
 import { moveClipboardNode, moveClipboardNodes, placeClipboardNodes } from './components/clipboard';
 import { DictionaryPanel, HelpModal, WordDrawer, type MatchResult } from './components/Dictionary';
 import { HandwritingSearch } from './components/HandwritingSearch';
@@ -337,6 +338,7 @@ export default function App() {
     const [recent, setRecent] = useState<string[]>([]);
     const [drawerWord, setDrawerWord] = useState<string | null>(null);
     const [helpOpen, setHelpOpen] = useState(false);
+    const [changelogOpen, setChangelogOpen] = useState(false);
     const [index, setIndex] = useState<Map<string, Signature> | null>(null);
     const [progress, setProgress] = useState(0);
 
@@ -566,7 +568,7 @@ export default function App() {
     // Ctrl/Cmd+Z 撤销，Ctrl/Cmd+Shift+Z 或 Ctrl+Y 重做
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
-            if (view === 'source') return;
+            if (view === 'source' || changelogOpen) return;
             const target = event.target;
             if (target instanceof Element && target.closest('input, textarea, [contenteditable="true"]')) return;
             const modifier = event.ctrlKey || event.metaKey;
@@ -583,7 +585,7 @@ export default function App() {
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [undo, redo, view]);
+    }, [undo, redo, view, changelogOpen]);
 
     const updateCell = useCallback(
         (row: number, col: number, update: (node: EditorNode) => EditorNode) => {
@@ -1466,7 +1468,7 @@ export default function App() {
             const mod = event.ctrlKey || event.metaKey;
             const key = event.key.toLowerCase();
             // Respect dialogs and nested word details; Escape belongs to the topmost surface.
-            if (sourceCommandMode || drawerWord || libraryOpen || helpOpen || hwOpen || unitsOpen || shareOpen) return;
+            if (sourceCommandMode || drawerWord || libraryOpen || helpOpen || changelogOpen || hwOpen || unitsOpen || shareOpen) return;
             let action: (() => void) | undefined;
             if (mod && !event.altKey) {
                 if (key === 'p') action = () => setSourceCommandMode(event.shiftKey ? 'commands' : 'words');
@@ -1557,18 +1559,21 @@ export default function App() {
                                     XCL 说明
                                 </Button>
                             </Tooltip>
-                            {view !== 'source' && <Dropdown menu={{ items: [
+                            <Dropdown menu={{ items: [
+                                { key: 'changelog', icon: <BookOutlined />, label: '更新日志', onClick: () => setChangelogOpen(true) },
+                                ...(view === 'source' ? [] : [
                                 { key: 'random', icon: <ReloadOutlined />, label: '随机一字', onClick: randomWord },
-                                { type: 'divider' },
+                                { type: 'divider' as const },
                                 { key: 'clear', icon: <ClearOutlined />, label: '清空书写板', danger: true, onClick: () => {
                                     pushHistory({ rows, clip }); applySnapshot(initialRows()); setDsl(DEFAULT_DSL);
                                 } },
                                 { key: 'reset', icon: <ReloadOutlined />, label: '重置书写板和剪切板', danger: true, onClick: () => {
                                     pushHistory({ rows, clip }); applySnapshot(initialRows(), []); setDsl(DEFAULT_DSL);
                                 } },
+                                ]),
                             ] }} trigger={['click']}>
                                 <Button icon={<MoreOutlined />} aria-label="更多工具" title="更多工具" />
-                            </Dropdown>}
+                            </Dropdown>
                         </Space>
                     </header>
 
@@ -1991,6 +1996,7 @@ export default function App() {
                         }} />
                     <UnitConverter open={unitsOpen} onClose={() => setUnitsOpen(false)} />
                     <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+                    <Changelog open={changelogOpen} onClose={() => setChangelogOpen(false)} />
                     <HandwritingSearch
                         notedGlyphs={notedGlyphs}
                         onUseGlyph={useGlyph}

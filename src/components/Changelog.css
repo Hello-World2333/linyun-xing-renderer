@@ -1,0 +1,26 @@
+.changelog {
+    max-height: 65vh;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    padding-right: 12px;
+}
+
+.changelog-entry + .changelog-entry {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.changelog-entry h4.ant-typography {
+    margin: 0 0 4px;
+    font-size: 16px;
+}
+
+.changelog-entry ul {
+    margin: 10px 0 0;
+    padding-left: 22px;
+}
+
+.changelog-entry li + li {
+    margin-top: 6px;
+}
