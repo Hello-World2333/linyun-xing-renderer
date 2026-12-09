@@ -1909,7 +1909,7 @@ export default function App() {
                                     const span = sourceSpans.find(item => item.row === row && item.col === col);
                                     if (span) {
                                         setSelection({ row, col, path: [] });
-                                        dslEditorRef.current?.focusAt(span.from);
+                                        dslEditorRef.current?.focusAt(span.from, span.to);
                                     }
                                 }} />}
                             {view === 'source' && renderSaveError && <Alert type="warning" title="浏览器无法保存渲染参数，当前设置仅在本次页面中有效。" />}

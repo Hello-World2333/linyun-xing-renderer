@@ -129,7 +129,8 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
             const editor = view.current;
             if (!editor) return;
             const at = Math.max(0, Math.min(pos, editor.state.doc.length));
-            editor.dispatch({ selection: { anchor: at, head: Math.max(at, Math.min(end, editor.state.doc.length)) }, effects: EditorView.scrollIntoView(at) });
+            // Keep the active end at the expression start so adjacent cells stay highlighted correctly.
+            editor.dispatch({ selection: { anchor: Math.max(at, Math.min(end, editor.state.doc.length)), head: at }, effects: EditorView.scrollIntoView(at) });
             editor.focus();
         },
         insertText(text) {

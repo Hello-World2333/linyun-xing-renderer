@@ -26,7 +26,7 @@ export function RenderSettingsPanel({ value, onChange, defaults }: RenderSetting
             size="small"
             items={[{
                 key: 'settings',
-                label: <span className="render-settings-title"><SettingOutlined aria-hidden="true" /> 渲染参数 <span className="render-settings-local">仅保存在本机</span></span>,
+                label: <span className="render-settings-title"><SettingOutlined aria-hidden="true" /><span className="render-settings-heading">渲染参数</span><span className="render-settings-local">仅保存在本机</span></span>,
                 children: (
                     <div className="render-settings-body">
                         <p className="render-settings-note">预览与 SVG / PNG 导出使用相同参数。</p>

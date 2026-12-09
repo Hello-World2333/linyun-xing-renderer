@@ -70,8 +70,8 @@ export function SourcePreview({ rows, highlight, renderSettings, onSettingsChang
             </div>
             <RenderSettingsPanel value={renderSettings} onChange={onSettingsChange} />
             <div className={`source-preview-status${error ? ' source-preview-error' : ''}`} role="status"
-                title={error ? '源码存在错误，保留上次有效预览。修正后将自动更新。' : '预览实时更新；点击字格可定位源码。'}>
-                {error ? '源码存在错误，保留上次有效预览。修正后将自动更新。' : '预览实时更新；点击字格可定位源码。'}
+                title={error ? '源码存在错误，保留上次有效预览。修正后将自动更新。' : '预览实时更新；点击字格可选中完整源码。'}>
+                {error ? '源码存在错误，保留上次有效预览。修正后将自动更新。' : '预览实时更新；点击字格可选中完整源码。'}
             </div>
             <div
                 className="source-preview-paper render-paper"

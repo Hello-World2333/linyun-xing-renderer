@@ -23,7 +23,7 @@ export const DEFAULT_RENDER_SETTINGS: Readonly<RenderSettings> = Object.freeze({
 });
 
 export const RENDER_SETTING_LIMITS = {
-    glyphScale: { min: 0.5, max: 2, step: 0.05 },
+    glyphScale: { min: 0.01, max: 2, step: 0.01 },
     letterSpacing: { min: 0, max: 2, step: 0.05 },
     lineSpacing: { min: 1, max: 3, step: 0.05 },
     strokeWidth: { min: 0.025, max: 0.3, step: 0.005 },
