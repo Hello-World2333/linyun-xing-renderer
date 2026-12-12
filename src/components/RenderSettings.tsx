@@ -1,6 +1,6 @@
 import { Button, Collapse, ColorPicker, InputNumber, Slider, Switch } from 'antd';
 import { BgColorsOutlined, ColumnWidthOutlined, FontSizeOutlined, HighlightOutlined, LineHeightOutlined, ReloadOutlined, SettingOutlined, ZoomInOutlined } from '@ant-design/icons';
-import { DEFAULT_RENDER_SETTINGS, normalizeRenderSettings, RENDER_SETTING_LIMITS, type RenderSettings } from '../xing/renderSettings';
+import { colorToHex, DEFAULT_RENDER_SETTINGS, normalizeRenderSettings, RENDER_SETTING_LIMITS, type RenderSettings } from '../xing/renderSettings';
 import './RenderSettings.css';
 
 export interface RenderSettingsPanelProps {
@@ -20,6 +20,10 @@ const NUMERIC_SETTINGS = [
 export function RenderSettingsPanel({ value, onChange, defaults }: RenderSettingsPanelProps) {
     const settings = normalizeRenderSettings(value);
     const change = (patch: Partial<RenderSettings>) => onChange(normalizeRenderSettings({ ...settings, ...patch }));
+    const changeColor = (key: 'stroke' | 'background', color: { toHexString(): string }) => {
+        const hex = colorToHex(color);
+        if (hex) change({ [key]: hex });
+    };
     return (
         <Collapse
             className="render-settings"
@@ -58,7 +62,7 @@ export function RenderSettingsPanel({ value, onChange, defaults }: RenderSetting
                         <div className="render-settings-colors">
                             <div className="render-setting-color">
                                 <span className="ui-label"><FontSizeOutlined aria-hidden="true" />前景色</span>
-                                <ColorPicker aria-label="前景色" value={settings.stroke} disabledAlpha showText onChange={(_, hex) => change({ stroke: hex })} />
+                                <ColorPicker aria-label="前景色" value={settings.stroke} disabledAlpha showText onChange={(color) => changeColor('stroke', color)} />
                             </div>
                             <div className="render-setting-color">
                                 <span className="ui-label"><BgColorsOutlined aria-hidden="true" />背景色</span>
@@ -68,7 +72,7 @@ export function RenderSettingsPanel({ value, onChange, defaults }: RenderSetting
                                     disabled={settings.background === 'transparent'}
                                     disabledAlpha
                                     showText
-                                    onChange={(_, hex) => change({ background: hex })}
+                                    onChange={(color) => changeColor('background', color)}
                                 />
                             </div>
                             <label className="render-setting-transparent">

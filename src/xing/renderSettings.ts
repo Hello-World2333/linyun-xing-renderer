@@ -38,6 +38,20 @@ function validColor(value: unknown, transparent = false): value is string {
     return typeof value === 'string' && (/^#[\da-f]{6}$/i.test(value) || (transparent && value === 'transparent'));
 }
 
+/**
+ * Ant Design ColorPicker reports colors as `rgb()`/`rgba()` CSS strings, while
+ * render settings only accept `#rrggbb`. Convert the picker value (which can
+ * expose `toHexString()`) so a picked color is not rejected and reset.
+ */
+export function colorToHex(color: { toHexString(): string }): string | null {
+    try {
+        const match = /#?([\da-f]{6})/i.exec(color.toHexString());
+        return match ? `#${match[1]}` : null;
+    } catch {
+        return null;
+    }
+}
+
 /** Invalid or out-of-range persisted fields fall back individually. Never trusts SVG/CSS strings. */
 export function normalizeRenderSettings(value: unknown, fallback: Partial<RenderSettings> = {}): RenderSettings {
     const source = record(value);

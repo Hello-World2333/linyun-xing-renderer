@@ -27,11 +27,25 @@ try {
     await scale.fill('0.01');
     await scale.blur();
     assert.equal(await scale.inputValue(), '0.01');
+    // The picker reports rgb()/rgba(); picked colors must stick instead of snapping back to the default.
+    const foreground = page.locator('.render-settings-colors .ant-color-picker-trigger').first();
+    await foreground.click();
+    const hexInput = page.locator('.ant-popover:visible .ant-color-picker-hex-input input');
+    await hexInput.fill('00ff00');
+    await hexInput.press('Enter');
+    await page.keyboard.press('Escape');
+    assert.equal((await foreground.innerText()).trim(), '#00FF00', 'picked foreground color is kept');
     await page.reload();
     await page.getByText('源码', { exact: true }).click();
     await editor.waitFor();
     await page.locator('.render-settings-title').click();
     assert.equal(await scale.inputValue(), '0.01', 'minimum scale persists after reload');
+    assert.equal((await foreground.innerText()).trim(), '#00FF00', 'picked foreground color persists after reload');
+    assert.equal(
+        await page.locator('.source-preview-paper .render-cell svg path').first().getAttribute('stroke'),
+        '#00ff00',
+        'picked foreground color reaches the preview',
+    );
     for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 1000 });
         const metrics = await page.locator('.render-settings').evaluate(panel => {
@@ -54,7 +68,7 @@ try {
         assert(metrics.labels.every(label => ['inline-flex', 'flex'].includes(label.display) && label.gap >= 6));
     }
     assert.deepEqual(errors, []);
-    console.log('PASS full source selection, adjacent cell highlight, scale 0.01 persistence, desktop/mobile settings alignment and spacing');
+    console.log('PASS full source selection, adjacent cell highlight, scale 0.01 and picked color persistence, desktop/mobile settings alignment and spacing');
 } finally {
     await browser.close();
 }
