@@ -1,6 +1,7 @@
 import { parseDsl, nodeToDsl, type Node } from './dsl';
 import type { Dictionary } from './dictionary';
 import type { EditorNode } from './editor';
+import { XingError } from '../i18n/errors';
 
 export const ACTIVE_MESSAGE_KEY = 'linyun-xing-renderer.active-message.v1';
 
@@ -31,8 +32,8 @@ export function messageTitle(dsl: string, dictionary: Dictionary): Node[] {
 
 export function validateMessageDsl(dsl: string, dictionary: Dictionary): string {
     const nodes = parseDsl(dsl, dictionary);
-    if (!nodes.some(node => node.kind !== 'line' && node.kind !== 'blank')) throw new Error('文章至少需要一个兴语字形');
-    if (!messageTitle(dsl, dictionary).some(node => node.kind !== 'blank')) throw new Error('文章第一行需要兴语字形作为标题');
+    if (!nodes.some(node => node.kind !== 'line' && node.kind !== 'blank')) throw new XingError('messages.needsGlyph');
+    if (!messageTitle(dsl, dictionary).some(node => node.kind !== 'blank')) throw new XingError('messages.titleGlyph');
     return nodes.map(nodeToDsl).join(' ').replaceAll('line() ', 'line()\n');
 }
 
@@ -40,7 +41,7 @@ export function readMessages(storage: Storage): XingMessage[] {
     const raw = storage.getItem(MESSAGES_KEY);
     if (!raw) return [];
     const data: unknown = JSON.parse(raw);
-    if (!Array.isArray(data) || !data.every(isMessage)) throw new Error('本地文章库格式损坏，请先备份浏览器数据');
+    if (!Array.isArray(data) || !data.every(isMessage)) throw new XingError('messages.corruptStorage');
     return data;
 }
 
@@ -78,13 +79,13 @@ export function importMessages(text: string, dictionary: Dictionary): XingMessag
     let contents: { dsl: string; draftRows?: EditorNode[][] }[];
     if (text.trimStart().startsWith('{') || text.trimStart().startsWith('[')) {
         const data = JSON.parse(text) as { format?: string; version?: number; messages?: unknown };
-        if (data.format !== 'xing-messages' || data.version !== 1 || !Array.isArray(data.messages)) throw new Error('不支持的文章备份格式');
-        if (!data.messages.length) throw new Error('备份中没有文章');
+        if (data.format !== 'xing-messages' || data.version !== 1 || !Array.isArray(data.messages)) throw new XingError('messages.badBackupFormat');
+        if (!data.messages.length) throw new XingError('messages.emptyBackup');
         contents = data.messages.map((item: unknown) => {
-            if (!item || typeof item !== 'object' || typeof (item as { dsl?: unknown }).dsl !== 'string') throw new Error('文章缺少 XCL 内容');
+            if (!item || typeof item !== 'object' || typeof (item as { dsl?: unknown }).dsl !== 'string') throw new XingError('messages.missingDsl');
             const draft = item as { dsl: string; draftRows?: unknown };
             if (draft.draftRows !== undefined) {
-                if (!isDraftRows(draft.draftRows)) throw new Error('文章草稿格式损坏');
+                if (!isDraftRows(draft.draftRows)) throw new XingError('messages.badDraft');
                 return { dsl: draft.dsl, draftRows: draft.draftRows };
             }
             return { dsl: validateMessageDsl(draft.dsl, dictionary) };

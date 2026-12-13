@@ -48,7 +48,7 @@ test('format diagnostics distinguish missing lines and provide exact expected co
     const noType = inspectDictionaryArticle('bubble', dictionary);
     assert.equal(noType.warning, '缺少词性行');
     assert.match(noType.expected, /bubble be 类型/);
-    assert.equal(DICTIONARY_ARTICLE_TYPES.find(item => item.value === 'token').label, '不是词');
+    assert.equal(DICTIONARY_ARTICLE_TYPES.find(item => item.value === 'token').key, 'articles.type.token');
 });
 test('blank separator accepts any number of blank cells without changing source', () => {
     const original = generateDictionaryArticle('bubble', 'noun', dictionary);

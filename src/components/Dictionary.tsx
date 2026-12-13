@@ -24,6 +24,7 @@ import { WordGlyph } from './Glyph';
 import { getNotedGlyphs, searchGlyphs, type NotedGlyph } from '../xing/notedGlyphs';
 import { NotedGlyphCard } from './NotedGlyphCard';
 import { OpenDictionaryArticleButton } from './OpenDictionaryArticleButton';
+import { useT, type MessageKey } from '../i18n';
 
 const { Text, Paragraph, Title } = Typography;
 
@@ -48,6 +49,7 @@ const EntryCard = memo(function EntryCard({
     onOpen: (word: string) => void;
     onUse: (word: string) => void;
 }) {
+    const t = useT();
     return (
         <div className="entry-card" onClick={() => onOpen(entry.word)}>
             <div className="entry-card-glyph">
@@ -77,13 +79,13 @@ const EntryCard = memo(function EntryCard({
                     type="link"
                     className="entry-card-use"
                     icon={<PlusOutlined aria-hidden="true" />}
-                    aria-label={`使用${entry.zh}`}
-                    title={`使用${entry.zh}`}
+                    aria-label={t('dictionary.useEntry', { name: entry.zh })}
+                    title={t('dictionary.useEntry', { name: entry.zh })}
                     onClick={(event) => {
                         event.stopPropagation();
                         onUse(entry.word);
                     }}
-                >使用</Button>
+                >{t('common.use')}</Button>
             </div>
         </div>
     );
@@ -120,6 +122,7 @@ export const DictionaryPanel = memo(function DictionaryPanel({
     onUse,
     onUseGlyph,
 }: PanelProps) {
+    const t = useT();
     const [query, setQuery] = useState('');
     const [noteDraft, setNoteDraft] = useState('');
     const importRef = useRef<HTMLInputElement>(null);
@@ -147,24 +150,24 @@ export const DictionaryPanel = memo(function DictionaryPanel({
         <div className="dict-panel">
             <div className="panel-title">
                 <span>
-                    <BookOutlined aria-hidden="true" /> 字典
+                    <BookOutlined aria-hidden="true" /> {t('dictionary.title')}
                     <Text type="secondary" style={{ fontSize: 12 }}>
                         {' '}
                         · {selected}
                     </Text>
                 </span>
-                <Tag color="default">{WORDS.length} 词</Tag>
+                <Tag color="default">{t('dictionary.wordCount', { count: WORDS.length })}</Tag>
             </div>
 
 
             <div className="match-box">
                 {!ready ? (
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                        正在建立字形索引…
+                        {t('dictionary.indexing')}
                     </Text>
                 ) : match === null ? (
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                        选中一个已经写好的格子之后，这里显示字典里对应的词条和相似字。
+                        {t('dictionary.selectCellHint')}
                     </Text>
                 ) : exact !== undefined || notedMatches.length > 0 ? (
                     <>
@@ -178,8 +181,8 @@ export const DictionaryPanel = memo(function DictionaryPanel({
                                     <div className="exact-note">✎ {notes[exact.word]}</div>
                                 ) : null}
                                 <div className="dictionary-card-actions">
-                                    <Button size="small" type="primary" icon={<PlusOutlined aria-hidden="true" />} title="写到选中格" aria-label={`使用${exact.zh}`} onClick={() => onUse(exact.word)}>使用</Button>
-                                    <Button size="small" icon={<InfoCircleOutlined aria-hidden="true" />} title="查看词条" aria-label="查看词条" onClick={() => onOpen(exact.word)}>查看词条</Button>
+                                    <Button size="small" type="primary" icon={<PlusOutlined aria-hidden="true" />} title={t('dictionary.writeToSelectedCell')} aria-label={t('dictionary.useEntry', { name: exact.zh })} onClick={() => onUse(exact.word)}>{t('common.use')}</Button>
+                                    <Button size="small" icon={<InfoCircleOutlined aria-hidden="true" />} title={t('dictionary.viewEntry')} aria-label={t('dictionary.viewEntry')} onClick={() => onOpen(exact.word)}>{t('dictionary.viewEntry')}</Button>
                                     <OpenDictionaryArticleButton node={{ kind: 'word', word: exact.word }} />
                                 </div>
                             </div>
@@ -193,7 +196,7 @@ export const DictionaryPanel = memo(function DictionaryPanel({
                         <Alert
                             type="warning"
                             showIcon
-                            title="未找到完全一致的字形"
+                            title={t('dictionary.noExactMatch')}
                             style={{ marginBottom: 8 }}
                         />
                         <div className="entry-grid">
@@ -217,21 +220,21 @@ export const DictionaryPanel = memo(function DictionaryPanel({
             <div className="note-box">
                 <div className="note-head">
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                        <EditOutlined /> 本地备注{noteKey === null ? '' : ` · ${noteKey}`}
+                        <EditOutlined /> {t('dictionary.localNotes')}{noteKey === null ? '' : ` · ${noteKey}`}
                     </Text>
                     <Space size={4}>
-                        <Button size="small" type="text" icon={<DownloadOutlined aria-hidden="true" />} aria-label="导出本地备注" title="导出本地备注" onClick={onExportNotes}>
-                            导出
+                        <Button size="small" type="text" icon={<DownloadOutlined aria-hidden="true" />} aria-label={t('dictionary.exportNotes')} title={t('dictionary.exportNotes')} onClick={onExportNotes}>
+                            {t('common.export')}
                         </Button>
                         <Button
                             size="small"
                             type="text"
                             icon={<UploadOutlined aria-hidden="true" />}
-                            aria-label="导入本地备注"
-                            title="导入本地备注"
+                            aria-label={t('dictionary.importNotes')}
+                            title={t('dictionary.importNotes')}
                             onClick={() => importRef.current?.click()}
                         >
-                            导入
+                            {t('common.import')}
                         </Button>
                         <input
                             ref={importRef}
@@ -247,7 +250,7 @@ export const DictionaryPanel = memo(function DictionaryPanel({
                     </Space>
                 </div>
                 <Input.TextArea
-                    aria-label="本地备注"
+                    aria-label={t('dictionary.localNotes')}
                     value={noteDraft}
                     onChange={(event) => setNoteDraft(event.target.value)}
                     onBlur={() => {
@@ -255,8 +258,8 @@ export const DictionaryPanel = memo(function DictionaryPanel({
                     }}
                     placeholder={
                         noteKey === null
-                            ? '请选择一个文字以添加备注'
-                            : '在此添加备注，备注会参与搜索'
+                            ? t('dictionary.notePlaceholderNoSelection')
+                            : t('dictionary.notePlaceholder')
                     }
                     autoSize={{ minRows: 1, maxRows: 3 }}
                     disabled={noteKey === null}
@@ -267,8 +270,8 @@ export const DictionaryPanel = memo(function DictionaryPanel({
             <Input
                 allowClear
                 prefix={<SearchOutlined aria-hidden="true" />}
-                aria-label="搜索字典和备注字形"
-                placeholder="在字典中搜索……"
+                aria-label={t('dictionary.searchAria')}
+                placeholder={t('dictionary.searchPlaceholder')}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 style={{ marginTop: 10 }}
@@ -277,14 +280,14 @@ export const DictionaryPanel = memo(function DictionaryPanel({
             <div className="dict-results">
                 {query.trim() === '' ? (
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                        输入关键字搜索 {WORDS.length} 个词条和 {notedGlyphs.length} 个备注字形
+                        {t('dictionary.searchHint', { words: WORDS.length, noted: notedGlyphs.length })}
                     </Text>
                 ) : resultCount === 0 ? (
-                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有找到" />
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('dictionary.noResults')} />
                 ) : (
                     <>
                         <Text type="secondary" style={{ fontSize: 12 }}>
-                            找到 {resultCount} 条{wordCount === 40 || notedCount === 40 ? '（继续输入可缩小范围）' : ''}
+                            {t(wordCount === 40 || notedCount === 40 ? 'dictionary.resultCountCapped' : 'dictionary.resultCount', { count: resultCount })}
                         </Text>
                         <div className="entry-grid">
                             {results.map((hit) => hit.kind === 'noted' ? (
@@ -315,6 +318,7 @@ interface DrawerProps {
 }
 
 export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerProps) {
+    const t = useT();
     const entry = word === null ? undefined : dictionary.get(word);
 
     return (
@@ -342,14 +346,14 @@ export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerPro
 
                     <div>
                         <Text type="secondary" style={{ fontSize: 12 }}>
-                            中文释义
+                            {t('dictionary.gloss')}
                         </Text>
                         <Paragraph style={{ marginBottom: 0, fontSize: 15 }}>{entry.gloss}</Paragraph>
                     </div>
 
                     <div>
                         <Text type="secondary" style={{ fontSize: 12 }}>
-                            游戏原文（英文键名 / 释义）
+                            {t('dictionary.originalText')}
                         </Text>
                         <Paragraph style={{ marginBottom: 4 }}>
                             <Text code>{entry.word}</Text> — {entry.en}
@@ -364,12 +368,12 @@ export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerPro
                     <Space wrap>
                         <Tag color="gold">{entry.type}</Tag>
                         {entry.cat ? <Tag>{entry.cat}</Tag> : null}
-                        {entry.num !== null ? <Tag color="blue">数值 {entry.num}</Tag> : null}
-                        {entry.mod ? <Tag color="orange">修饰符 {entry.mod}</Tag> : null}
+                        {entry.num !== null ? <Tag color="blue">{t('dictionary.numericValue', { value: entry.num })}</Tag> : null}
+                        {entry.mod ? <Tag color="orange">{t('dictionary.modifier', { modifier: entry.mod })}</Tag> : null}
                     </Space>
 
                     <div>
-                        <Text type="secondary">造字拆解</Text>
+                        <Text type="secondary">{t('dictionary.composition')}</Text>
                         <Paragraph style={{ marginBottom: 6 }}>{entry.comp}</Paragraph>
                         <Space wrap className="word-components" style={{ maxWidth: '100%' }}>
                             {dictionary.componentNames(entry).map((component) => (
@@ -379,7 +383,7 @@ export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerPro
                                     style={{ maxWidth: '100%', height: 'auto', minHeight: 36, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
                                     onClick={() => onOpen(component.word)}
                                 >
-                                    {component.zh}（{component.word}）
+                                    {t('dictionary.componentButton', { zh: component.zh, word: component.word })}
                                 </Button>
                             ))}
                         </Space>
@@ -387,9 +391,9 @@ export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerPro
 
                     <Space wrap className="word-drawer-actions">
                         <Button type="primary" icon={<PlusOutlined aria-hidden="true" />} onClick={() => onUse(entry.word)}>
-                            写到选中格
+                            {t('dictionary.writeToSelectedCell')}
                         </Button>
-                        <Button icon={<ApartmentOutlined aria-hidden="true" />} onClick={() => onExpand(entry.word)}>展开成构件</Button>
+                        <Button icon={<ApartmentOutlined aria-hidden="true" />} onClick={() => onExpand(entry.word)}>{t('dictionary.expandToComponents')}</Button>
                     </Space>
                 </Space>
             )}
@@ -397,37 +401,38 @@ export function WordDrawer({ word, onClose, onUse, onExpand, onOpen }: DrawerPro
     );
 }
 
-const DSL_ROWS = [
-    ['lr(a b)', '左右拼接，两件等高，宽度按宽高比分配'],
-    ['ud(a b)', '上下拼接，两件等宽'],
-    ['oi(a b)', '内嵌：a 铺满，b 按比例缩在中间'],
-    ['ou/od/ol/or(a b)', '内嵌并让 b 靠上/下/左/右'],
-    ['our/oul/odr/odl(a b)', '内嵌并让 b 靠角'],
-    ['over(a b)', '完全重叠'],
-    ['d(a) / vd(a)', '左右双联 / 上下双联'],
-    ['t(a) / q(a)', '三联 / 四联'],
-    ['shrink(a)', '缩小'],
-    ['flr/fud/fb(a)', '左右镜像 / 上下镜像 / 旋转 180°'],
-    ['exp(a +3)', '指数：在 a 上方加三条横线'],
+const DSL_ROWS: { code: string; textKey: MessageKey }[] = [
+    { code: 'lr(a b)', textKey: 'dictionary.help.dsl.lr' },
+    { code: 'ud(a b)', textKey: 'dictionary.help.dsl.ud' },
+    { code: 'oi(a b)', textKey: 'dictionary.help.dsl.oi' },
+    { code: 'ou/od/ol/or(a b)', textKey: 'dictionary.help.dsl.align' },
+    { code: 'our/oul/odr/odl(a b)', textKey: 'dictionary.help.dsl.corner' },
+    { code: 'over(a b)', textKey: 'dictionary.help.dsl.over' },
+    { code: 'd(a) / vd(a)', textKey: 'dictionary.help.dsl.twin' },
+    { code: 't(a) / q(a)', textKey: 'dictionary.help.dsl.multi' },
+    { code: 'shrink(a)', textKey: 'dictionary.help.dsl.shrink' },
+    { code: 'flr/fud/fb(a)', textKey: 'dictionary.help.dsl.mirror' },
+    { code: 'exp(a +3)', textKey: 'dictionary.help.dsl.exp' },
 ];
 
-const MOD_ROWS = [
-    ['lr / ud', 'eq 等大、first 前半更大、second 后半更大、spaced 间距大、tighter 间距小、tight 间距最小'],
-    ['oi 等内嵌', 'more 内层更大、less 内层更小、tiny 内层最小'],
+const MOD_ROWS: { codeKey: MessageKey; textKey: MessageKey }[] = [
+    { codeKey: 'dictionary.help.mod.binCode', textKey: 'dictionary.help.mod.binText' },
+    { codeKey: 'dictionary.help.mod.nestCode', textKey: 'dictionary.help.mod.nestText' },
 ];
 
-const SYNTAX_ROWS = [
-    ['空格 = 分隔参数', 'lr(a b) 是两个参数；lr(a,b) 会报错——逗号不被接受。'],
-    ['词 = 数据', '数据是字典里的词（1、love、head、hand……），直接写名字就是它本身。'],
-    ['函数 = 结构', '函数名后面跟括号，括号里放参数；参数也可以是函数，所以能无限嵌套。'],
-    ['每格一个表达式', '书写板上一格 = 一个完整的字。格与格在 XCL 里用空格隔开。'],
-    ['| = 空格子', '这一格还空着。空格子是合法的，会被保存下来。'],
-    ['line() = 换行', '把句子分成多行，渲染时自动留出行距。'],
-    ['缩进 / 换行', 'XCL 内部可以随意换行缩进，不影响结果（只有 | 和 line() 有排版含义）。'],
-    ['指数写法', 'exp(a +3)：+3 表示 a 上方加三条横线；-1 表示下方一条。'],
+const SYNTAX_ROWS: { ruleKey: MessageKey; detailKey: MessageKey }[] = [
+    { ruleKey: 'dictionary.help.syntax.spaceRule', detailKey: 'dictionary.help.syntax.spaceDetail' },
+    { ruleKey: 'dictionary.help.syntax.wordRule', detailKey: 'dictionary.help.syntax.wordDetail' },
+    { ruleKey: 'dictionary.help.syntax.functionRule', detailKey: 'dictionary.help.syntax.functionDetail' },
+    { ruleKey: 'dictionary.help.syntax.cellRule', detailKey: 'dictionary.help.syntax.cellDetail' },
+    { ruleKey: 'dictionary.help.syntax.blankRule', detailKey: 'dictionary.help.syntax.blankDetail' },
+    { ruleKey: 'dictionary.help.syntax.lineRule', detailKey: 'dictionary.help.syntax.lineDetail' },
+    { ruleKey: 'dictionary.help.syntax.indentRule', detailKey: 'dictionary.help.syntax.indentDetail' },
+    { ruleKey: 'dictionary.help.syntax.expRule', detailKey: 'dictionary.help.syntax.expDetail' },
 ];
 
 export function HelpModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+    const t = useT();
     if (!open) return null;
     return (
         <Modal
@@ -436,46 +441,43 @@ export function HelpModal({ open, onClose }: { open: boolean; onClose: () => voi
             footer={null}
             width="min(860px, calc(100vw - 24px))"
             className="dsl-help-modal"
-            title={<span className="ui-label"><CodeOutlined aria-hidden="true" />兴语 XCL 说明</span>}
+            title={<span className="ui-label"><CodeOutlined aria-hidden="true" />{t('dictionary.help.title')}</span>}
             styles={{ body: { maxHeight: '72dvh', overflowY: 'auto', overflowWrap: 'anywhere' } }}
         >
-            <Paragraph>
-                兴语是「部件 + 结构」拼出来的：字典里每个词都有自己的字形，词与词按关系组合成新字。
-                XCL（Xing Composition Language）用一套前缀写法描述这种组合，本项目的渲染器和编辑器用的是同一套语法。
-            </Paragraph>
+            <Paragraph>{t('dictionary.help.intro')}</Paragraph>
 
-            <Title level={5}>1. 基本语法</Title>
+            <Title level={5}>{t('dictionary.help.syntaxTitle')}</Title>
             <Table
                 size="small"
                 pagination={false}
-                rowKey={(row) => row[0]}
+                rowKey={(row) => row.ruleKey}
                 dataSource={SYNTAX_ROWS}
                 scroll={{ x: 520 }}
                 columns={[
-                    { title: '规则', dataIndex: 0, width: 180 },
-                    { title: '说明', dataIndex: 1 },
+                    { title: t('dictionary.help.ruleColumn'), dataIndex: 'ruleKey', width: 180, render: (key: MessageKey) => t(key) },
+                    { title: t('dictionary.help.descriptionColumn'), dataIndex: 'detailKey', render: (key: MessageKey) => t(key) },
                 ]}
             />
             <Paragraph style={{ marginTop: 12 }}>
-                例子：<Text code>lr(fb(to) person)</Text> —— 把「to」翻转过来，和「person」左右拼在一起。
+                {t('dictionary.help.examplePrefix')}<Text code>lr(fb(to) person)</Text>{t('dictionary.help.exampleSuffix')}
             </Paragraph>
 
-            <Title level={5}>2. 结构函数</Title>
+            <Title level={5}>{t('dictionary.help.structuresTitle')}</Title>
             <Table
                 size="small"
                 pagination={false}
-                rowKey={(row) => row[0]}
+                rowKey={(row) => row.code}
                 dataSource={DSL_ROWS}
                 scroll={{ x: 520 }}
                 columns={[
-                    { title: '写法', dataIndex: 0, width: 200 },
-                    { title: '含义', dataIndex: 1 },
+                    { title: t('dictionary.help.syntaxColumn'), dataIndex: 'code', width: 200 },
+                    { title: t('dictionary.help.meaningColumn'), dataIndex: 'textKey', render: (key: MessageKey) => t(key) },
                 ]}
             />
 
-            <Title level={5}>3. 修饰符</Title>
+            <Title level={5}>{t('dictionary.help.modifiersTitle')}</Title>
             <Paragraph type="secondary" style={{ marginBottom: 8 }}>
-                写在参数后面，一个组合只能选一个；不写就是默认比例。
+                {t('dictionary.help.modifiersIntro')}
             </Paragraph>
             <List
                 size="small"
@@ -483,27 +485,25 @@ export function HelpModal({ open, onClose }: { open: boolean; onClose: () => voi
                 renderItem={(row) => (
                     <List.Item>
                         <Text code style={{ marginRight: 8 }}>
-                            {row[0]}
+                            {t(row.codeKey)}
                         </Text>
-                        {row[1]}
+                        {t(row.textKey)}
                     </List.Item>
                 )}
             />
 
             <Paragraph>
-                数字词使用 <Text code>1e1</Text>（七）和 <Text code>1en1</Text>（七分之一）等名字，
-                其中 <Text code>n</Text> 表示负指数；词名不使用冒号或连字符。单位词的连接符使用下划线，例如 <Text code>meter_1</Text>。
+                {t('dictionary.help.numberWordsPrefix')}{' '}<Text code>1e1</Text>{t('dictionary.help.numberWordsFirst')}{' '}<Text code>1en1</Text>{t('dictionary.help.numberWordsSecond')}{' '}<Text code>n</Text>{' '}{t('dictionary.help.numberWordsNegative')}{' '}<Text code>meter_1</Text>{t('dictionary.help.numberWordsEnd')}
             </Paragraph>
-            <Title level={5}>4. 排版</Title>
+            <Title level={5}>{t('dictionary.help.layoutTitle')}</Title>
             <Paragraph>
-                每格一个表达式，格与格之间用空格分隔；<Text code>|</Text> 是空格子，
-                <Text code>line()</Text> 换行。例如：
+                {t('dictionary.help.layoutIntro')}{' '}<Text code>|</Text>{' '}{t('dictionary.help.layoutPipe')}{' '}<Text code>line()</Text>{' '}{t('dictionary.help.layoutLine')}
             </Paragraph>
             <Paragraph>
                 <Text code>lr(fb(to) person) ud(oi(head loop tiny) think) line() 1 oi(eq same) 2</Text>
             </Paragraph>
             <Paragraph type="secondary" style={{ fontSize: 12 }}>
-                反查：点纸面任意一格，右侧字典会告诉你这个字形对应哪个词；形状对不上时会按相似度推荐。
+                {t('dictionary.help.lookup')}
             </Paragraph>
         </Modal>
     );

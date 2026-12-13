@@ -410,7 +410,7 @@ function NodeBox({
                         {title}
                     </div>
                 ) : null}
-                {isSlot ? <span className="nbox-slot-label">拖入</span> : null}
+                {isSlot ? <span className="nbox-slot-label">{t('editor.dropHere')}</span> : null}
                 {node.kind === 'bin'
                     ? [0, 1].map((index) => {
                           const childBox = boxes.get(pathKey([...path, index]));
@@ -497,7 +497,7 @@ function NodeBox({
             {onCopy !== undefined ? (
                 <span
                     className="nbox-copy"
-                    title="复制到剪切板"
+                    title={t('editor.copyToClipboard')}
                     role="button"
                     onPointerDown={(event) => event.stopPropagation()}
                     onMouseDown={(event) => event.stopPropagation()}
@@ -530,7 +530,7 @@ function NodeBox({
     if (node.kind === 'empty') {
         return shell(
             'nbox-slot',
-            <span className="nbox-slot-label">拖入</span>,
+            <span className="nbox-slot-label">{t('editor.dropHere')}</span>,
         );
     }
 
@@ -777,6 +777,7 @@ export function GridEditor({
     onSelectedCellsChange,
     onCopyCells,
 }: GridEditorProps) {
+    const t = useT();
     const [hoverCell, setHoverCell] = useState<string | null>(null);
     const [hoverZone, setHoverZone] = useState<string | null>(null);
     const selected = orderedCells(selectedCells).filter(({ row, col }) => rows[row]?.[col] !== undefined);
@@ -1184,7 +1185,7 @@ export function GridEditor({
                                 <button
                                     type="button"
                                     className="cell-close"
-                                    aria-label="删除这一格"
+                                    aria-label={t('editor.deleteCell')}
                                     onClick={(event) => {
                                         event.stopPropagation();
                                         onDeleteCell(rowIndex, colIndex);
@@ -1222,7 +1223,7 @@ export function GridEditor({
                     <button
                         type="button"
                         className="grid-add"
-                        aria-label="新增一格"
+                        aria-label={t('editor.addCell')}
                         onDragOver={(event) => event.preventDefault()}
                         onDrop={(event) =>
                             acceptDrop(event, (payload) => onAddCell(rowIndex, payload))
@@ -1260,7 +1261,7 @@ export function GridEditor({
                 onDrop={(event) => acceptDrop(event, (payload) => onAddRow(payload))}
                 onClick={() => onAddRow()}
             >
-                ＋ 新增一行
+                ＋ {t('editor.addRow')}
             </button>
 
             {marquee ? <div aria-hidden style={{ position: 'absolute', pointerEvents: 'none', zIndex: 100, border: '1px solid #d9b36c', background: 'rgba(217,179,108,0.18)', ...marquee }} /> : null}

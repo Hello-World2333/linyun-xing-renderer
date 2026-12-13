@@ -334,7 +334,7 @@ export default function App() {
     const [sourceCommandMode, setSourceCommandMode] = useState<'commands' | 'words' | null>(null);
     const [dslError, setDslError] = useState<DslError | null>(() => {
         try { parseDsl(dsl, dictionary); return null; }
-        catch (error) { return error instanceof DslError ? error : new DslError(String(error)); }
+        catch (error) { return DslError.wrap(error); }
     });
     const [themeName, setThemeName] = useState<ThemeName>('ink');
     const [renderSettings, setRenderSettings] = useState(() => loadRenderSettings({ stroke: THEMES.ink.fg, background: THEMES.ink.bg }));
@@ -1266,7 +1266,7 @@ export default function App() {
                 ? { ...at, path: [] }
                 : { row: 0, col: 0, path: [] });
         } catch (error) {
-            setDslError(error instanceof DslError ? error : new DslError(String(error)));
+            setDslError(DslError.wrap(error));
         }
     }, [rows, clip, pushHistory]);
 
@@ -1307,7 +1307,7 @@ export default function App() {
             applySnapshot(normalizeGrid(next));
             setDsl(item.dsl);
             try { parseDsl(item.dsl, dictionary); }
-            catch (error) { setDslError(error instanceof DslError ? error : new DslError(String(error))); }
+            catch (error) { setDslError(DslError.wrap(error)); }
             setSelection({ row: 0, col: 0, path: [] });
             setActiveMessageId(item.id);
             setMessageError(null);
@@ -1342,7 +1342,7 @@ export default function App() {
             const next = rowsFromDsl(dsl);
             setDsl(rowsToDsl(next));
         } catch (error) {
-            setDslError(error instanceof DslError ? error : new DslError(String(error)));
+            setDslError(DslError.wrap(error));
         }
     }, [dsl]);
 

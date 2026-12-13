@@ -50,21 +50,28 @@ export const enMessages: Record<keyof typeof zhMessages, string> = {
 
 export type Locale = 'zh' | 'en';
 export type MessageKey = keyof typeof zhMessages;
-export type MessageParams = Record<string, string | number>;
+
+/** 参数可以是普通值，也可以是一条带自身参数的译文（例如把「输入结束」嵌进句子）。 */
+export type MessageArg = string | number | { key: MessageKey; params?: MessageParams };
+export type MessageParams = Record<string, MessageArg>;
+
+function resolveArg(locale: Locale, value: MessageArg): string {
+    return typeof value === 'object' ? messageFor(locale, value.key, value.params) : String(value);
+}
 
 /** 把 `{name}` 占位符替换成参数；缺参数时保留占位符，方便发现漏传。 */
-export function formatMessage(template: string, params?: MessageParams): string {
+export function formatMessage(template: string, params?: MessageParams, locale: Locale = 'zh'): string {
     if (!params) return template;
     return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-        Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match);
+        Object.prototype.hasOwnProperty.call(params, name) ? resolveArg(locale, params[name]) : match);
 }
 
 export function messageFor(locale: Locale, key: MessageKey, params?: MessageParams): string {
     const template = (locale === 'en' ? enMessages : zhMessages)[key] ?? zhMessages[key] ?? key;
-    return formatMessage(template, params);
+    return formatMessage(template, params, locale);
 }
 
 /** 纯函数模块抛错时用它生成中文默认文案，保证 Node 测试与既有断言不受语言切换影响。 */
 export function zhText(key: MessageKey, params?: MessageParams): string {
-    return formatMessage(zhMessages[key] ?? key, params);
+    return formatMessage(zhMessages[key] ?? key, params, 'zh');
 }

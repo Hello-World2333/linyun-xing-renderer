@@ -3,6 +3,7 @@ import { Button, Checkbox, ConfigProvider, Flex, Input, Typography, theme, type 
 import type { EditorView } from '@codemirror/view';
 import { EditorView as CMView } from '@codemirror/view';
 import { closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, replaceAll, replaceNext, SearchQuery, setSearchQuery } from '@codemirror/search';
+import { useT } from '../i18n';
 
 export interface EditorToolsHandle {
     search: (replace?: boolean) => boolean;
@@ -18,6 +19,7 @@ interface Props {
 /** The React controls are siblings of the CM host; CM only owns search state/highlights. */
 export function EditorTools({ editor, ref }: Props) {
     const { token } = theme.useToken();
+    const t = useT();
     const [mode, setMode] = useState<'search' | 'replace' | 'goto' | null>(null);
     const modeRef = useRef(mode);
     const [query, setQuery] = useState(() => new SearchQuery({ search: '', literal: true }));
@@ -70,7 +72,7 @@ export function EditorTools({ editor, ref }: Props) {
         if (!view) return false;
         if (!getSearchQuery(view.state).valid) return showSearch(modeRef.current === 'replace');
         const found = (previous ? findPrevious : findNext)(view);
-        setMessage(found ? '' : '未找到匹配项');
+        setMessage(found ? '' : t('editor.findNoMatch'));
         // Consume F3 even when there is no match, so browser search never opens.
         return true;
     };
@@ -82,12 +84,12 @@ export function EditorTools({ editor, ref }: Props) {
         const view = editor.current;
         if (!view) return;
         const match = /^\s*([1-9]\d*)(?:\s*:\s*([1-9]\d*))?\s*$/.exec(position);
-        if (!match) { setMessage('请输入正整数行号或「行:列」，例如 12:3'); return; }
+        if (!match) { setMessage(t('editor.gotoInvalid')); return; }
         const lineNumber = Number(match[1]);
-        if (!Number.isSafeInteger(lineNumber) || lineNumber > view.state.doc.lines) { setMessage(`行号应在 1–${view.state.doc.lines} 之间`); return; }
+        if (!Number.isSafeInteger(lineNumber) || lineNumber > view.state.doc.lines) { setMessage(t('editor.gotoLineOutOfRange', { max: view.state.doc.lines })); return; }
         const line = view.state.doc.line(lineNumber);
         const column = Number(match[2] ?? 1);
-        if (!Number.isSafeInteger(column) || column > line.length + 1) { setMessage(`第 ${lineNumber} 行的列号应在 1–${line.length + 1} 之间`); return; }
+        if (!Number.isSafeInteger(column) || column > line.length + 1) { setMessage(t('editor.gotoColumnOutOfRange', { line: lineNumber, max: line.length + 1 })); return; }
         const at = line.from + column - 1;
         view.dispatch({ selection: { anchor: at }, effects: CMView.scrollIntoView(at, { y: 'center' }), userEvent: 'select' });
         close();
@@ -96,10 +98,10 @@ export function EditorTools({ editor, ref }: Props) {
         const view = editor.current;
         if (!view || !query.valid || view.state.readOnly) return;
         const changed = (all ? replaceAll : replaceNext)(view);
-        setMessage(changed ? (all ? '已替换全部匹配项' : '') : '未找到可替换的匹配项');
+        setMessage(changed ? (all ? t('editor.replacedAll') : '') : t('editor.replaceNoMatch'));
     };
     return <ConfigProvider componentSize="middle" theme={{ token: { fontSize: 14, controlHeight: 32 } }}>
-        <section className={`editor-tools editor-tools-${mode}`} aria-label={mode === 'goto' ? '跳转到行' : '查找和替换'} style={{ padding: 12, fontSize: 14, color: token.colorText, background: token.colorBgContainer, border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadius, marginBottom: 8 }} onKeyDown={(event) => {
+        <section className={`editor-tools editor-tools-${mode}`} aria-label={mode === 'goto' ? t('editor.gotoAria') : t('editor.findReplace')} style={{ padding: 12, fontSize: 14, color: token.colorText, background: token.colorBgContainer, border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadius, marginBottom: 8 }} onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             const key = event.key.toLowerCase();
             if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
@@ -113,35 +115,35 @@ export function EditorTools({ editor, ref }: Props) {
         }}>
             <Flex vertical gap={8}>
                 <Flex justify="space-between" align="center" gap={8}>
-                    <Typography.Text strong>{mode === 'goto' ? '跳转到行 / 列' : mode === 'replace' ? '查找和替换' : '查找'}</Typography.Text>
-                    <Button onClick={close} style={{ minHeight: 32 }} aria-label="关闭面板并聚焦编辑器">关闭 Esc</Button>
+                    <Typography.Text strong>{mode === 'goto' ? t('editor.gotoTitle') : mode === 'replace' ? t('editor.findReplace') : t('editor.find')}</Typography.Text>
+                    <Button onClick={close} style={{ minHeight: 32 }} aria-label={t('editor.closePanelAria')}>{t('common.close')} Esc</Button>
                 </Flex>
                 {mode === 'goto' ? <>
                     <Flex gap={8} wrap>
-                        <Input ref={gotoInput} aria-label="行号或行:列" placeholder="行号或行:列，例如 12:3" value={position} status={message ? 'error' : undefined} onChange={(event) => { setPosition(event.target.value); setMessage(''); }} style={{ flex: '1 1 200px', minHeight: 32 }} />
-                        <Button type="primary" onClick={go} style={{ minHeight: 32 }}>跳转</Button>
+                        <Input ref={gotoInput} aria-label={t('editor.gotoInput')} placeholder={t('editor.gotoPlaceholder')} value={position} status={message ? 'error' : undefined} onChange={(event) => { setPosition(event.target.value); setMessage(''); }} style={{ flex: '1 1 200px', minHeight: 32 }} />
+                        <Button type="primary" onClick={go} style={{ minHeight: 32 }}>{t('editor.go')}</Button>
                     </Flex>
-                    <Typography.Text type="secondary">行号和列号从 1 开始，Enter 跳转</Typography.Text>
+                    <Typography.Text type="secondary">{t('editor.gotoHint')}</Typography.Text>
                 </> : <>
                     <Flex gap={8} wrap>
-                        <Input ref={searchInput} aria-label="查找内容" placeholder="查找内容" value={query.search} status={invalidQuery ? 'error' : undefined} onChange={(event) => patchQuery({ search: event.target.value })} style={{ flex: '1 1 200px', minHeight: 32 }} />
-                        <Button disabled={!query.valid} onClick={() => find(true)} style={{ minHeight: 32 }}>上一项</Button>
-                        <Button disabled={!query.valid} onClick={() => find()} style={{ minHeight: 32 }}>下一项</Button>
-                        <Button onClick={() => { changeMode(mode === 'replace' ? 'search' : 'replace'); }} style={{ minHeight: 32 }}>{mode === 'replace' ? '收起替换' : '展开替换'}</Button>
+                        <Input ref={searchInput} aria-label={t('editor.findContent')} placeholder={t('editor.findContent')} value={query.search} status={invalidQuery ? 'error' : undefined} onChange={(event) => patchQuery({ search: event.target.value })} style={{ flex: '1 1 200px', minHeight: 32 }} />
+                        <Button disabled={!query.valid} onClick={() => find(true)} style={{ minHeight: 32 }}>{t('editor.previousMatch')}</Button>
+                        <Button disabled={!query.valid} onClick={() => find()} style={{ minHeight: 32 }}>{t('editor.nextMatch')}</Button>
+                        <Button onClick={() => { changeMode(mode === 'replace' ? 'search' : 'replace'); }} style={{ minHeight: 32 }}>{mode === 'replace' ? t('editor.hideReplace') : t('editor.showReplace')}</Button>
                     </Flex>
                     {mode === 'replace' && <Flex gap={8} wrap>
-                        <Input aria-label="替换为" placeholder="替换为（留空表示删除）" value={query.replace} onChange={(event) => patchQuery({ replace: event.target.value })} style={{ flex: '1 1 200px', minHeight: 32 }} />
-                        <Button disabled={!query.valid || editor.current?.state.readOnly} onClick={() => replace(false)} style={{ minHeight: 32 }}>替换</Button>
-                        <Button disabled={!query.valid || editor.current?.state.readOnly} onClick={() => replace(true)} style={{ minHeight: 32 }}>全部替换</Button>
+                        <Input aria-label={t('editor.replaceWith')} placeholder={t('editor.replacePlaceholder')} value={query.replace} onChange={(event) => patchQuery({ replace: event.target.value })} style={{ flex: '1 1 200px', minHeight: 32 }} />
+                        <Button disabled={!query.valid || editor.current?.state.readOnly} onClick={() => replace(false)} style={{ minHeight: 32 }}>{t('common.replace')}</Button>
+                        <Button disabled={!query.valid || editor.current?.state.readOnly} onClick={() => replace(true)} style={{ minHeight: 32 }}>{t('editor.replaceAll')}</Button>
                     </Flex>}
                     <Flex gap={16} wrap align="center">
-                        <Checkbox checked={query.caseSensitive} onChange={(event) => patchQuery({ caseSensitive: event.target.checked })} style={{ minHeight: 32, alignItems: 'center' }}>区分大小写</Checkbox>
-                        <Checkbox checked={query.wholeWord} onChange={(event) => patchQuery({ wholeWord: event.target.checked })} style={{ minHeight: 32, alignItems: 'center' }}>全字匹配</Checkbox>
-                        <Checkbox checked={query.regexp} onChange={(event) => patchQuery({ regexp: event.target.checked })} style={{ minHeight: 32, alignItems: 'center' }}>正则表达式</Checkbox>
+                        <Checkbox checked={query.caseSensitive} onChange={(event) => patchQuery({ caseSensitive: event.target.checked })} style={{ minHeight: 32, alignItems: 'center' }}>{t('editor.matchCase')}</Checkbox>
+                        <Checkbox checked={query.wholeWord} onChange={(event) => patchQuery({ wholeWord: event.target.checked })} style={{ minHeight: 32, alignItems: 'center' }}>{t('editor.wholeWord')}</Checkbox>
+                        <Checkbox checked={query.regexp} onChange={(event) => patchQuery({ regexp: event.target.checked })} style={{ minHeight: 32, alignItems: 'center' }}>{t('editor.regexp')}</Checkbox>
                     </Flex>
-                    <Typography.Text type="secondary">Enter / F3 下一项，Shift+Enter / Shift+F3 上一项</Typography.Text>
+                    <Typography.Text type="secondary">{t('editor.findHint')}</Typography.Text>
                 </>}
-                {(invalidQuery || message) && <Typography.Text role="status" aria-live="polite" type={invalidQuery || mode === 'goto' ? 'danger' : 'secondary'}>{invalidQuery ? '正则表达式无效，请检查语法' : message}</Typography.Text>}
+                {(invalidQuery || message) && <Typography.Text role="status" aria-live="polite" type={invalidQuery || mode === 'goto' ? 'danger' : 'secondary'}>{invalidQuery ? t('editor.invalidRegexp') : message}</Typography.Text>}
             </Flex>
         </section>
     </ConfigProvider>;

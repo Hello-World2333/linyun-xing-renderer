@@ -12,6 +12,7 @@ import {
 } from './geometry';
 import { parseExpWord, type Dictionary } from './dictionary';
 import { canonicalWordName } from './wordNames';
+import { zhText, type MessageArg, type MessageKey, type MessageParams } from '../i18n/catalog';
 
 /** 句子里的一个节点。 */
 export type Node =
@@ -24,7 +25,10 @@ export type Node =
 
 /** UTF-16 半开区间 [pos, end)；缺失内容定位在插入点（零宽区间）。 */
 export interface DslDiagnostic {
+    /** 中文文案（默认语言）；界面按当前语言用 key/params 重新渲染。 */
     message: string;
+    key: MessageKey;
+    params?: MessageParams;
     pos: number;
     end: number;
 }
@@ -36,16 +40,34 @@ export interface DslParseResult {
 }
 
 export class DslError extends Error {
+    readonly key: MessageKey;
+    readonly params?: MessageParams;
     readonly pos: number;
     readonly end: number;
     readonly errors: readonly DslDiagnostic[];
 
-    constructor(message: string, pos = 0, end = pos, errors?: readonly DslDiagnostic[]) {
-        super(message);
+    constructor(key: MessageKey, params?: MessageParams, pos = 0, end = pos, errors?: readonly DslDiagnostic[]) {
+        super(zhText(key, params));
         this.name = 'DslError';
+        this.key = key;
+        this.params = params;
         this.pos = pos;
         this.end = end;
-        this.errors = errors ?? [{ message, pos, end }];
+        this.errors = errors ?? [params === undefined
+            ? { message: this.message, key, pos, end }
+            : { message: this.message, key, params, pos, end }];
+    }
+
+    /** 把任意异常包成 DslError；已经有译文键的错误保留原文案。 */
+    static wrap(error: unknown): DslError {
+        if (error instanceof DslError) return error;
+        const key = typeof error === 'object' && error !== null && typeof (error as { key?: unknown }).key === 'string'
+            ? (error as { key: MessageKey }).key
+            : 'dsl.unknownError';
+        const params = typeof error === 'object' && error !== null && (error as { key?: unknown }).key !== undefined
+            ? (error as { params?: MessageParams }).params
+            : { message: error instanceof Error ? error.message : String(error) };
+        return new DslError(key, params, 0, 0);
     }
 }
 
@@ -86,15 +108,16 @@ class Parser {
             this.skipSpaces();
         }
         if (nodes.length === 0 && this.errors.length === 0) {
-            this.report('请输入兴语表达式', 0, this.text.length);
+            this.report('dsl.emptyInput', undefined, 0, this.text.length);
         }
         // 外层缺失括号可能在内层诊断之后才被发现，始终按源码位置返回。
         this.errors.sort((a, b) => a.pos - b.pos || a.end - b.end);
         return { nodes, errors: this.errors };
     }
 
-    private report(message: string, pos = this.pos, end = pos): void {
-        this.errors.push({ message, pos, end });
+    private report(key: MessageKey, params?: MessageParams, pos = this.pos, end = pos): void {
+        const message = zhText(key, params);
+        this.errors.push(params === undefined ? { message, key, pos, end } : { message, key, params, pos, end });
     }
 
     private skipSpaces(): void {
@@ -112,21 +135,21 @@ class Parser {
         if (match === null) {
             const symbol = String.fromCodePoint(this.text.codePointAt(this.pos)!);
             this.pos += symbol.length;
-            this.report(`未预期的符号：${JSON.stringify(symbol)}`, start, this.pos);
+            this.report('dsl.unexpectedSymbol', { symbol: JSON.stringify(symbol) }, start, this.pos);
             return null;
         }
         const name = match[0];
         this.pos += name.length;
         if (this.text[this.pos] === '(') return this.parseCall(name, start, depth);
         if (this.dict.get(name) === undefined) {
-            this.report(`未找到文字：${name}`, start, this.pos);
+            this.report('dsl.unknownWord', { name }, start, this.pos);
             return null;
         }
         return { kind: 'word', word: name };
     }
 
-    private received(pos = this.pos, end = pos): string {
-        if (pos >= this.text.length) return '输入结束';
+    private received(pos = this.pos, end = pos): MessageArg {
+        if (pos >= this.text.length) return { key: 'dsl.endOfInput' };
         return JSON.stringify(this.text.slice(pos, end > pos ? end : pos + 1));
     }
 
@@ -142,7 +165,7 @@ class Parser {
         const isBinary = BINARY_FUNCS.has(name);
         const isUnary = UNARY_FUNCS.has(name);
         if (!isBinary && !isUnary && name !== 'exp' && name !== 'line') {
-            this.report(`未知的结构函数：${name}`, start, this.pos);
+            this.report('dsl.unknownFunction', { name }, start, this.pos);
             this.skipCall();
             return null;
         }
@@ -154,7 +177,7 @@ class Parser {
         const wordCount = isBinary ? 2 : name === 'line' ? 0 : 1;
         for (let i = 0; i < wordCount; i += 1) {
             if (this.atCallEnd()) {
-                this.report(`${name} 的第 ${i + 1} 个参数需要文字表达式，得到${this.received()}；用法：${signature}`);
+                this.report('dsl.argNeedsWord', { name, index: i + 1, received: this.received(), signature });
                 break;
             }
             const child = this.parseExpression(depth + 1);
@@ -164,7 +187,7 @@ class Parser {
         let power = 0;
         if (name === 'exp') {
             if (this.atCallEnd()) {
-                this.report(`exp 的第 2 个参数需要数字，得到${this.received()}；用法：${signature}`);
+                this.report('dsl.expNeedsNumber', { received: this.received(), signature });
             } else {
                 const numberStart = this.pos;
                 NUMBER_RE.lastIndex = this.pos;
@@ -172,10 +195,10 @@ class Parser {
                 if (match !== null && /[\s)]|^$/.test(this.text[this.pos + match[0].length] ?? '')) {
                     this.pos += match[0].length;
                     power = Number(match[0]);
-                    if (!Number.isFinite(power)) this.report(`exp 的第 2 个参数需要有限数字；用法：${signature}`, numberStart, this.pos);
+                    if (!Number.isFinite(power)) this.report('dsl.expNeedsFinite', { signature }, numberStart, this.pos);
                 } else {
                     this.skipArgument();
-                    this.report(`exp 的第 2 个参数需要数字，得到${this.received(numberStart, this.pos)}；用法：${signature}`, numberStart, this.pos);
+                    this.report('dsl.expNeedsNumber', { received: this.received(numberStart, this.pos), signature }, numberStart, this.pos);
                 }
                 this.skipSpaces();
             }
@@ -187,19 +210,19 @@ class Parser {
             this.skipArgument();
             const keyword = this.text.slice(modStart, this.pos);
             if (allowed.includes(keyword as Modifier)) mod = keyword as Modifier;
-            else this.report(`需要右括号或可选修饰符（${allowed.join(' / ')}），得到未知修饰符：${keyword}；用法：${signature}`, modStart, this.pos);
+            else this.report('dsl.unknownModifier', { allowed: allowed.join(' / '), keyword, signature }, modStart, this.pos);
             this.skipSpaces();
         }
         while (!this.atCallEnd()) {
             const extraStart = this.pos;
             this.skipArgument();
-            this.report(`${name} 存在多余参数，需要右括号，得到${this.received(extraStart, this.pos)}；用法：${signature}`, extraStart, this.pos);
+            this.report('dsl.extraArgument', { name, received: this.received(extraStart, this.pos), signature }, extraStart, this.pos);
             this.skipSpaces();
         }
         if (this.text[this.pos] === ')') this.pos += 1;
-        else this.report(`${name} 缺少")"，得到输入结束；用法：${signature}`);
+        else this.report('dsl.missingParen', { name, signature });
         if (name === 'line' && depth > 0) {
-            this.report('line 函数只能在顶层使用', start, this.pos);
+            this.report('dsl.lineTopLevelOnly', undefined, start, this.pos);
         }
         if (this.errors.length !== errorCount) return null;
         if (name === 'line') return { kind: 'line' };
@@ -235,6 +258,7 @@ class Parser {
 }
 
 /** 容错解析；调用方应先检查 errors，再决定是否使用部分合法节点。 */
+
 export function parseDslResult(text: string, dict: Dictionary): DslParseResult {
     return new Parser(text, dict).parse();
 }
@@ -242,7 +266,7 @@ export function parseDslResult(text: string, dict: Dictionary): DslParseResult {
 export function parseDsl(text: string, dict: Dictionary): Node[] {
     const result = parseDslResult(text, dict);
     const first = result.errors[0];
-    if (first !== undefined) throw new DslError(first.message, first.pos, first.end, result.errors);
+    if (first !== undefined) throw new DslError(first.key, first.params, first.pos, first.end, result.errors);
     return result.nodes;
 }
 
@@ -287,7 +311,7 @@ export function evalNode(node: Node, dict: Dictionary): Shape {
         case 'blank':
             return [];
         case 'line':
-            throw new DslError('排版标记不能直接渲染');
+            throw new DslError('dsl.layoutNotRenderable');
     }
 }
 

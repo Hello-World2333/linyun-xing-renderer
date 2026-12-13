@@ -35,10 +35,12 @@ test('a complete glyph may contain blank arguments but top-level layout is exclu
 test('collects distinct unknown words with exact ranges while preserving valid nodes', () => {
     const text = 'missing head absent think';
     const result = parseDslResult(text, dictionary);
-    assert.deepEqual(result.errors, [
+    // 诊断现在带翻译键，这里只比对文案与区间；错误码另有断言覆盖。
+    assert.deepEqual(result.errors.map(({ message, pos, end }) => ({ message, pos, end })), [
         { message: '未找到文字：missing', pos: 0, end: 7 },
         { message: '未找到文字：absent', pos: 13, end: 19 },
     ]);
+    assert.deepEqual(result.errors.map(({ key }) => key), ['dsl.unknownWord', 'dsl.unknownWord']);
     assert.deepEqual(result.nodes, [{ kind: 'word', word: 'head' }, { kind: 'word', word: 'think' }]);
     assert.throws(() => parseDsl(text, dictionary), error => {
         assert.ok(error instanceof DslError);
@@ -48,7 +50,8 @@ test('collects distinct unknown words with exact ranges while preserving valid n
         assert.deepEqual(error.errors, result.errors);
         return true;
     });
-    assert.deepEqual(new DslError('legacy', 4).errors, [{ message: 'legacy', pos: 4, end: 4 }]);
+    assert.deepEqual(new DslError('dsl.emptyInput', undefined, 4).errors,
+        [{ message: '请输入兴语表达式', key: 'dsl.emptyInput', pos: 4, end: 4 }]);
 });
 
 test('line is legal only at the top level and nested errors do not mask sibling errors', () => {

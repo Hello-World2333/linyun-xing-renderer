@@ -1,3 +1,4 @@
+import { XingError } from '../i18n/errors';
 import {
     BIN_OPS,
     UN_OPS,
@@ -84,8 +85,8 @@ export class Dictionary {
         if (cached) return cached;
 
         const entry = this.byWord.get(word);
-        if (entry === undefined) throw new Error(`字库里没有「${word}」`);
-        if (this.resolving.has(word)) throw new Error(`「${word}」的构件成环了`);
+        if (entry === undefined) throw new XingError('dictionary.missingWord', { word });
+        if (this.resolving.has(word)) throw new XingError('dictionary.cycle', { word });
 
         this.resolving.add(word);
         let shape: Shape;
@@ -95,7 +96,7 @@ export class Dictionary {
                 shape = stringToPos(entry.c1, !entry.mod.includes('!'));
             } else if (entry.struct === 'exp') {
                 const parsed = parseExpWord(entry.word);
-                if (parsed === null) throw new Error(`指数词「${entry.word}」格式不对`);
+                if (parsed === null) throw new XingError('dictionary.badExpWord', { word: entry.word });
                 shape = exponent(this.shape(parsed.base), parsed.power);
             } else if (isBinOp(entry.struct)) {
                 shape = compose(
@@ -107,7 +108,7 @@ export class Dictionary {
             } else if (isUnOp(entry.struct)) {
                 shape = repeat(this.shape(entry.c1), entry.struct);
             } else {
-                throw new Error(`「${entry.word}」的结构 ${entry.struct} 不认识`);
+                throw new XingError('dictionary.unknownStruct', { word: entry.word, struct: entry.struct });
             }
         } finally {
             this.resolving.delete(word);
@@ -129,7 +130,7 @@ export class Dictionary {
         const entry = this.byWord.get(word);
         if (entry === undefined) return word;
 
-        if (this.resolvingKeys.has(word)) throw new Error(`「${word}」的构件成环了`);
+        if (this.resolvingKeys.has(word)) throw new XingError('dictionary.cycle', { word });
         this.resolvingKeys.add(word);
         let result: string;
         try {

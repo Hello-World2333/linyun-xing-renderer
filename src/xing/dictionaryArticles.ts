@@ -1,28 +1,54 @@
 import type { Dictionary, WordEntry } from './dictionary';
 import { isSingleGlyph, nodeKey, nodeToDsl, parseDsl, type Node } from './dsl';
 import { evaluateUserNode } from './glyphValidation';
+import { zhText, type MessageKey, type MessageParams } from '../i18n/catalog';
+import { XingError } from '../i18n/errors';
 
-export const DICTIONARY_ARTICLE_TYPES = [
-    { value: 'noun', label: '名词' }, { value: 'verb', label: '动词' },
-    { value: 'adj', label: '形容词' }, { value: 'num', label: '数词' },
-    { value: 'linkword', label: '连接词' }, { value: 'changeword', label: '变化词' },
-    { value: 'number', label: '数' }, { value: 'token', label: '不是词' },
+export const DICTIONARY_ARTICLE_TYPES: readonly { value: string; key: MessageKey }[] = [
+    { value: 'noun', key: 'articles.type.noun' }, { value: 'verb', key: 'articles.type.verb' },
+    { value: 'adj', key: 'articles.type.adj' }, { value: 'num', key: 'articles.type.num' },
+    { value: 'linkword', key: 'articles.type.linkword' }, { value: 'changeword', key: 'articles.type.changeword' },
+    { value: 'number', key: 'articles.type.number' }, { value: 'token', key: 'articles.type.token' },
 ];
+
+/** 词性值的译文键；未知值原样返回字符串，界面会回退显示。 */
+export function articleTypeKey(value: string): MessageKey {
+    return DICTIONARY_ARTICLE_TYPES.find(item => item.value === value)?.key ?? (value as MessageKey);
+}
 export interface DictionaryArticle {
     glyph: Node;
     key: string;
     types: string[];
+    /** 中文词性标签（默认语言），界面按 typeKeys 重新渲染。 */
     typeLabel: string;
+    typeKeys: MessageKey[];
     components: Node[];
     body: Node[][];
 }
-export interface DictionaryArticleInspection { article?: DictionaryArticle; warning?: string; expected?: string }
+export interface DictionaryArticleInspection {
+    article?: DictionaryArticle;
+    warning?: string;
+    warningKey?: MessageKey;
+    warningParams?: MessageParams;
+    expected?: string;
+    expectedKey?: MessageKey;
+    expectedParams?: MessageParams;
+}
 
 class ArticleFormatError extends Error {
+    readonly key: MessageKey;
+    readonly params?: MessageParams;
     readonly expected: string;
-    constructor(message: string, expected: string) {
-        super(message);
-        this.expected = expected;
+    readonly expectedKey: MessageKey;
+    readonly expectedParams?: MessageParams;
+
+    constructor(key: MessageKey, params: MessageParams | undefined, expectedKey: MessageKey, expectedParams?: MessageParams) {
+        super(zhText(key, params));
+        this.key = key;
+        this.params = params;
+        this.expected = zhText(expectedKey, expectedParams);
+        this.expectedKey = expectedKey;
+        this.expectedParams = expectedParams;
     }
 }
 
@@ -47,9 +73,9 @@ export function articleComponents(node: Node, dictionary: Dictionary): Node[] {
 }
 
 export function generateDictionaryArticle(dsl: string, type: string, dictionary: Dictionary): string {
-    if (!DICTIONARY_ARTICLE_TYPES.some(item => item.value === type)) throw new Error('请选择游戏支持的类型');
+    if (!DICTIONARY_ARTICLE_TYPES.some(item => item.value === type)) throw new XingError('articles.error.typeNotSupported');
     const nodes = parseDsl(dsl, dictionary);
-    if (!isSingleGlyph(nodes)) throw new Error('请选择恰好一个完整字形（不包含空格子或换行）');
+    if (!isSingleGlyph(nodes)) throw new XingError('articles.error.singleGlyph');
     const node = nodes[0];
     evaluateUserNode(node, dictionary);
     const x = nodeToDsl(node);
@@ -74,16 +100,20 @@ export function inspectDictionaryArticle(dsl: string, dictionary: Dictionary): D
         const same = (a: Node, b: Node) => nodeKey(a, dictionary) === nodeKey(b, dictionary);
         const word = (node: Node | undefined, name: string) => node?.kind === 'word' && node.word === name;
         const x = nodeToDsl(glyph);
-        const typeExpected = `第 2 行：${x} be 类型；或 ${x} benot word。类型可选：${DICTIONARY_ARTICLE_TYPES.filter(item => item.value !== 'token').map(item => item.value).join('、')}`;
+        const typeExpectedParams: MessageParams = {
+            x,
+            types: DICTIONARY_ARTICLE_TYPES.filter(item => item.value !== 'token').map(item => item.value).join('、'),
+        };
+        const typeExpected = 'articles.hint.type';
         const typeRow = rows[1] ?? [];
-        if (!typeRow.length || typeRow.every(node => node.kind === 'blank')) throw new ArticleFormatError('缺少词性行', typeExpected);
-        if (!same(typeRow[0], glyph)) throw new ArticleFormatError('词性行必须以标题字形开头', typeExpected);
+        if (!typeRow.length || typeRow.every(node => node.kind === 'blank')) throw new ArticleFormatError('articles.error.missingTypeRow', undefined, typeExpected, typeExpectedParams);
+        if (!same(typeRow[0], glyph)) throw new ArticleFormatError('articles.error.typeRowStart', undefined, typeExpected, typeExpectedParams);
         let types: string[];
         if (typeRow.length === 3 && word(typeRow[1], 'benot') && word(typeRow[2], 'word')) types = ['token'];
         else {
-            if (!word(typeRow[1], 'be') || typeRow.length < 3) throw new ArticleFormatError('词性行格式不符', typeExpected);
+            if (!word(typeRow[1], 'be') || typeRow.length < 3) throw new ArticleFormatError('articles.error.typeRowFormat', undefined, typeExpected, typeExpectedParams);
             types = typeRow.slice(2).map(node => node.kind === 'word' ? node.word : '');
-            if (types.some(type => type === 'token' || !DICTIONARY_ARTICLE_TYPES.some(item => item.value === type))) throw new ArticleFormatError('词性行含有不支持的类型', typeExpected);
+            if (types.some(type => type === 'token' || !DICTIONARY_ARTICLE_TYPES.some(item => item.value === type))) throw new ArticleFormatError('articles.error.typeRowUnsupported', undefined, typeExpected, typeExpectedParams);
         }
         const components = articleComponents(glyph, dictionary);
         let bodyStart = 2;
@@ -93,21 +123,39 @@ export function inspectDictionaryArticle(dsl: string, dictionary: Dictionary): D
                 : `${x} be basic radicial`;
             const expected = parseDsl(expectedDsl, dictionary);
             const actual = rows[2] ?? [];
-            const hint = `第 3 行：${expectedDsl}`;
+            const hintParams: MessageParams = { dsl: expectedDsl };
+            const hint = 'articles.hint.components' as const;
             if (!actual.length || actual.every(node => node.kind === 'blank')
-                || !actual.some(node => word(node, 'radicial'))) throw new ArticleFormatError('缺少组成部分行', hint);
-            if (actual.length !== expected.length || !actual.every((node, index) => same(node, expected[index]))) throw new ArticleFormatError('组成部分行与字形结构不符', hint);
+                || !actual.some(node => word(node, 'radicial'))) throw new ArticleFormatError('articles.error.missingComponents', undefined, hint, hintParams);
+            if (actual.length !== expected.length || !actual.every((node, index) => same(node, expected[index]))) throw new ArticleFormatError('articles.error.componentsMismatch', undefined, hint, hintParams);
             bodyStart++;
         }
-        if (!rows[bodyStart] || !rows[bodyStart].every(node => node.kind === 'blank')) throw new ArticleFormatError('正文前缺少空行', `第 ${bodyStart + 1} 行应为空行（可包含任意数量的 |）：在上一行末尾使用 line() line() 或 line() | line()，再开始正文。`);
+        if (!rows[bodyStart] || !rows[bodyStart].every(node => node.kind === 'blank')) {
+            const blankParams: MessageParams = { line: bodyStart + 1 };
+            throw new ArticleFormatError('articles.error.missingBlank', undefined, 'articles.hint.blank', blankParams);
+        }
         const body = rows.slice(bodyStart + 1);
-        if (!body.some(row => row.some(node => node.kind !== 'blank'))) throw new ArticleFormatError('缺少正文', `第 ${bodyStart + 2} 行起填写正文，例如：${x} de symbol`);
+        if (!body.some(row => row.some(node => node.kind !== 'blank'))) {
+            const bodyParams: MessageParams = { line: bodyStart + 2, x };
+            throw new ArticleFormatError('articles.error.missingBody', undefined, 'articles.hint.body', bodyParams);
+        }
         for (const row of rows) for (const node of row) if (node.kind !== 'blank') evaluateUserNode(node, dictionary);
-        return { article: { glyph, key, types, typeLabel: types.map(type => DICTIONARY_ARTICLE_TYPES.find(item => item.value === type)!.label).join('、'), components, body } };
+        const typeKeys = types.map(articleTypeKey);
+        return { article: { glyph, key, types, typeLabel: typeKeys.map(k => zhText(k)).join('、'), typeKeys, components, body } };
     } catch (error) {
+        if (error instanceof ArticleFormatError) {
+            return {
+                warning: error.message, warningKey: error.key, warningParams: error.params,
+                expected: error.expected, expectedKey: error.expectedKey, expectedParams: error.expectedParams,
+            };
+        }
+        const fallbackParams: MessageParams = { x: nodeToDsl(title[0]) };
         return {
-            warning: error instanceof Error ? error.message : '字典条目格式不合法',
-            expected: error instanceof ArticleFormatError ? error.expected : `请使用合法 XCL：${nodeToDsl(title[0])} line() 词性行 line() 组成部分行 line() line() 正文。`,
+            warning: '字典条目格式不合法',
+            warningKey: 'articles.error.invalidFormat',
+            expected: zhText('articles.hint.validXcl', fallbackParams),
+            expectedKey: 'articles.hint.validXcl',
+            expectedParams: fallbackParams,
         };
     }
 }
@@ -123,9 +171,11 @@ export function builtInDictionaryArticle(entry: WordEntry, dictionary: Dictionar
         body = splitLines(parseDsl(meaning, dictionary));
     }
     catch { /* Some original meanings contain literal annotations rather than Xing words. */ }
+    const typeKeys = types.map(articleTypeKey);
     return {
         glyph, key: nodeKey(glyph, dictionary), types,
-        typeLabel: types.map(type => DICTIONARY_ARTICLE_TYPES.find(item => item.value === type)?.label ?? type).join('、'),
+        typeLabel: typeKeys.map(k => zhText(k)).join('、'),
+        typeKeys,
         components: articleComponents(glyph, dictionary), body,
     };
 }

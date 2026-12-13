@@ -3,6 +3,7 @@ import { Button, Typography } from 'antd';
 import { CellCanvas, readPayload, type DropPayload } from './GridEditor';
 import { isNativeCopyTarget, orderedCells, type CellAddress, type CellBatch } from './multiselect';
 import type { EditorNode } from '../xing/editor';
+import { useT } from '../i18n';
 
 export interface ClipboardEditorProps {
     clip: EditorNode[];
@@ -26,6 +27,7 @@ export function ClipboardEditor({
     clip, onDrop, onUse, onDelete, onCopy, selectedCells, onSelectedCellsChange,
     useDisabled = false, size = 120,
 }: ClipboardEditorProps) {
+    const t = useT();
     const [localSelection, setLocalSelection] = useState<CellAddress[]>([]);
     const selected = orderedCells(selectedCells ?? localSelection).filter(({ row, col }) => row === 0 && col < clip.length);
     const selectedKeys = new Set(selected.map(({ col }) => col));
@@ -182,12 +184,12 @@ export function ClipboardEditor({
                             onDropAt={(path, payload) => onDrop(index, path, payload)}
                             onDropRoot={(payload) => onDrop(index, [], payload)}
                         />
-                        <Button className="clip-use" size="small" disabled={useDisabled} onClick={(event) => { event.stopPropagation(); onUse(index); }}>使用</Button>
-                        <button type="button" className="cell-close" aria-label="从剪切板移除" title="从剪切板移除" onClick={(event) => { event.stopPropagation(); onDelete(index); }}>×</button>
+                        <Button className="clip-use" size="small" disabled={useDisabled} onClick={(event) => { event.stopPropagation(); onUse(index); }}>{t('common.use')}</Button>
+                        <button type="button" className="cell-close" aria-label={t('editor.removeFromClipboard')} title={t('editor.removeFromClipboard')} onClick={(event) => { event.stopPropagation(); onDelete(index); }}>×</button>
                     </div>
                 );
             })}
-            {clip.length === 0 ? <Typography.Text type="secondary" style={{ fontSize: 12 }}>这里啥都木有</Typography.Text> : null}
+            {clip.length === 0 ? <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('editor.clipboardEmpty')}</Typography.Text> : null}
             {marquee ? <div aria-hidden style={{ position: 'absolute', pointerEvents: 'none', zIndex: 100, border: '1px solid #d9b36c', background: 'rgba(217,179,108,0.18)', ...marquee }} /> : null}
         </div>
     );

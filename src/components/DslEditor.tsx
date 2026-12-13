@@ -14,6 +14,7 @@ import { MODIFIER_FLAGS } from '../xing/geometry';
 import { modifiersFor, type DslError } from '../xing/dsl';
 import { DSL_FUNCTIONS, dslCompletionContext, functionParameters, functionSignature } from '../xing/dslCompletion';
 import { getNoteCompletions } from '../xing/notedGlyphs';
+import { useT } from '../i18n';
 
 const functions = new Set<string>(DSL_FUNCTIONS);
 const modifiers = new Set(Object.keys(MODIFIER_FLAGS));
@@ -100,6 +101,10 @@ interface Props {
 
 /** CodeMirror keeps its own editing history; external paper edits arrive as transactions. */
 export function DslEditor({ value, onChange, onFormat, onCursorChange, error, notes, ref }: Props) {
+    const t = useT();
+    // CodeMirror extensions are created once, so they read the latest translator through a ref.
+    const translate = useRef(t);
+    translate.current = t;
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView | null>(null);
     const tools = useRef<EditorToolsHandle>(null);
@@ -108,10 +113,10 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
     const noteOptions = useMemo(() => [
         ...wordOptions,
         ...getNoteCompletions(notes).map(({ label, dsl, note }) => ({
-            label, displayLabel: `${label} · 备注`, type: 'text', apply: dsl,
+            label, displayLabel: `${label} · ${t('editor.noteCompletion')}`, type: 'text', apply: dsl,
             detail: dsl, info: note,
         })),
-    ], [notes]);
+    ], [notes, t]);
     const completionOptions = useRef(noteOptions);
     completionOptions.current = noteOptions;
     const external = useRef(false);
@@ -182,10 +187,20 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
                     return { dom, top: true };
                 } }),
                 EditorState.phrases.of({
-                    'Find': '查找', 'Replace': '替换', 'next': '下一个', 'previous': '上一个',
-                    'all': '全选匹配', 'match case': '区分大小写', 'by word': '全字匹配',
-                    'regexp': '正则表达式', 'replace': '替换', 'replace all': '全部替换',
-                    'close': '关闭', 'Go to line': '跳转到行', 'go': '跳转',
+                    // The panel itself stays hidden; React renders the visible search tools.
+                    'Find': translate.current('editor.find'),
+                    'Replace': translate.current('common.replace'),
+                    'next': translate.current('editor.nextMatch'),
+                    'previous': translate.current('editor.previousMatch'),
+                    'all': translate.current('editor.selectAllMatches'),
+                    'match case': translate.current('editor.matchCase'),
+                    'by word': translate.current('editor.wholeWord'),
+                    'regexp': translate.current('editor.regexp'),
+                    'replace': translate.current('common.replace'),
+                    'replace all': translate.current('editor.replaceAll'),
+                    'close': translate.current('common.close'),
+                    'Go to line': translate.current('editor.gotoAria'),
+                    'go': translate.current('editor.go'),
                 }),
                 language, syntaxHighlighting(colors), EditorView.lineWrapping, signatureHelp,
                 autocompletion({ interactionDelay: 0, override: [(context) => {
@@ -197,7 +212,7 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
                         : slot.kind === 'modifier'
                             ? modifiersFor(slot.call!.name).map(label => ({ label, type: 'keyword' }))
                             : slot.kind === 'number'
-                                ? ['+0', '+1', '+2', '+3', '-1', '-2', '-3'].map(label => ({ label, type: 'constant', info: '指数：可输入任意有限数字' }))
+                                ? ['+0', '+1', '+2', '+3', '-1', '-2', '-3'].map(label => ({ label, type: 'constant', info: translate.current('editor.exponentInfo') }))
                                 : slot.kind === 'word'
                                     ? [...functionOptions.filter(option => !slot.call || option.label !== 'line'), ...completionOptions.current]
                                     : [];
@@ -234,7 +249,7 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
                         callbacks.current.onCursorChange?.(update.state.selection.main.head, update.state.doc.toString());
                     }
                 }),
-                EditorView.contentAttributes.of({ 'aria-label': '兴语 XCL 编辑器', spellcheck: 'false' }),
+                EditorView.contentAttributes.of({ 'aria-label': translate.current('editor.editorAria'), spellcheck: 'false' }),
                 EditorView.theme({
                     '&': { backgroundColor: '#141419', color: '#e4e4ed', border: '1px solid #3b3b49', borderRadius: '6px', fontSize: '13px' },
                     '&.cm-focused': { outline: '1px solid #d9b36c' },
@@ -282,6 +297,9 @@ export function DslEditor({ value, onChange, onFormat, onCursorChange, error, no
         editor.dispatch({ changes: { from: start, to: end, insert: value.slice(start, newEnd) } });
         external.current = false;
     }, [value]);
+    useEffect(() => {
+        view.current?.contentDOM.setAttribute('aria-label', t('editor.editorAria'));
+    }, [t]);
     useEffect(() => {
         const editor = view.current;
         if (!editor) return;

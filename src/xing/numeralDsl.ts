@@ -1,4 +1,5 @@
 import { formatNumeral, rational, type Rational } from './units.ts';
+import type { MessageKey } from '../i18n/catalog';
 
 /** Evidence (extracted game sources in /home/linhui/MessageFromAliens_文案提取/原文):
  * newalien.txt 774–820: basic digits and signed powers of seven; 117–118:
@@ -13,7 +14,8 @@ import { formatNumeral, rational, type Rational } from './units.ts';
 export interface NumeralDsl {
   text: string;
   kind: 'exact' | 'approximate';
-  note: string;
+  /** 说明文字的译文键，界面用 t(note) 渲染。 */
+  note: MessageKey;
 }
 
 function term(digit: string, exponent: number): string {
@@ -47,7 +49,7 @@ function scientific(value: Rational): NumeralDsl {
     exponent < 0 ? 'negative' : '', ...(integerTerms(BigInt(Math.abs(exponent))).length ? integerTerms(BigInt(Math.abs(exponent))) : ['0'])];
   return {
     text: words.filter(Boolean).join(' '), kind: exact ? 'exact' : 'approximate',
-    note: exact ? '七幂计数法，数值精确。' : '按游戏规则保留两位七进制有效数字；下一位 ≥ 4 时进位。',
+    note: exact ? 'numeral.note.exact' : 'numeral.note.approximate',
   };
 }
 
@@ -59,7 +61,7 @@ export function formatNumeralDsl(value: Rational, maxDigits = 160): NumeralDsl {
   const magnitude = normalized.numerator < 0n ? -normalized.numerator : normalized.numerator;
   // Validate precision consistently even on zero/scientific paths.
   const seven = formatNumeral(normalized, 7, maxDigits);
-  if (magnitude === 0n) return { text: '0', kind: 'exact', note: '零。' };
+  if (magnitude === 0n) return { text: '0', kind: 'exact', note: 'numeral.note.zero' };
   if (magnitude >= normalized.denominator * 2401n || magnitude * 343n < normalized.denominator || seven.kind === 'approximate') {
     return scientific(normalized);
   }
@@ -76,10 +78,10 @@ export function formatNumeralDsl(value: Rational, maxDigits = 160): NumeralDsl {
       // No invented loop1 word or guessed shape: exact integer division is a
       // documented expression and all its terms are accepted by the DSL parser.
       return { text: [...sign, ...integerTerms(magnitude), 'divide', ...integerTerms(normalized.denominator)].join(' '), kind: 'exact',
-        note: '循环节前有省略的零位，使用精确分数表达（分子 divide 分母）。' };
+        note: 'numeral.note.omittedZeros' };
     }
     if (words.length === 0) words.push('0');
     words.push('loop', ...recurring.replace(')', ''));
   }
-  return { text: [...sign, ...words].join(' '), kind: 'exact', note: recurring === undefined ? '按七的幂从高到低书写，省略零位。' : 'loop 后逐位书写循环节，保留循环节内的零。' };
+  return { text: [...sign, ...words].join(' '), kind: 'exact', note: recurring === undefined ? 'numeral.note.descending' : 'numeral.note.recurring' };
 }

@@ -4,6 +4,7 @@ import type { EditorNode } from '../xing/editor';
 import type { RenderSettings } from '../xing/renderSettings';
 import { RenderView } from './GridEditor';
 import { RenderSettingsPanel } from './RenderSettings';
+import { useT } from '../i18n';
 
 export interface SourcePreviewProps {
     rows: EditorNode[][];
@@ -15,6 +16,7 @@ export interface SourcePreviewProps {
 }
 
 export function SourcePreview({ rows, highlight, renderSettings, onSettingsChange, error, onPick }: SourcePreviewProps) {
+    const t = useT();
     const paperRef = useRef<HTMLDivElement>(null);
     const [keyboardCell, setKeyboardCell] = useState<{ row: number; col: number } | null>(null);
     const highlightedRow = highlight?.row;
@@ -59,19 +61,19 @@ export function SourcePreview({ rows, highlight, renderSettings, onSettingsChang
     }, [rows, highlightedRow, highlightedCol, renderSettings]);
 
     return (
-        <section className="source-preview-panel panel" aria-label="实时预览">
+        <section className="source-preview-panel panel" aria-label={t('source.livePreview')}>
             <div className="panel-title">
-                <span><EyeOutlined aria-hidden="true" /> 实时预览</span>
+                <span><EyeOutlined aria-hidden="true" /> {t('source.livePreview')}</span>
                 <span className="source-preview-location" role="status">
                     {highlight
-                        ? `已定位到第 ${highlight.row + 1} 行，第 ${highlight.col + 1} 格`
-                        : '移动源码光标可定位对应字格'}
+                        ? t('source.locatedAt', { row: highlight.row + 1, col: highlight.col + 1 })
+                        : t('source.followCursor')}
                 </span>
             </div>
             <RenderSettingsPanel value={renderSettings} onChange={onSettingsChange} />
             <div className={`source-preview-status${error ? ' source-preview-error' : ''}`} role="status"
-                title={error ? '源码存在错误，保留上次有效预览。修正后将自动更新。' : '预览实时更新；点击字格可选中完整源码。'}>
-                {error ? '源码存在错误，保留上次有效预览。修正后将自动更新。' : '预览实时更新；点击字格可选中完整源码。'}
+                title={error ? t('source.errorStatus') : t('source.liveStatus')}>
+                {error ? t('source.errorStatus') : t('source.liveStatus')}
             </div>
             <div
                 className="source-preview-paper render-paper"
@@ -101,7 +103,7 @@ export function SourcePreview({ rows, highlight, renderSettings, onSettingsChang
                     }
                 }}
                 role="region"
-                aria-label="只读渲染预览，可横向和纵向滚动"
+                aria-label={t('source.previewRegionAria')}
             >
                 <RenderView
                     rows={rows}

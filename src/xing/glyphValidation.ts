@@ -1,29 +1,30 @@
+import { XingError } from '../i18n/errors';
 import type { Dictionary } from './dictionary';
 import type { Node } from './dsl';
 import { compose, exponent, repeat, MODIFIER_FLAGS, type Shape } from './geometry';
 
 /** 严格验证并复制，拒绝无穷坐标、空字形和过大的输入。 */
 export function validateUserShape(value: unknown): Shape {
-    if (!Array.isArray(value) || value.length === 0 || value.length > 2048) throw new Error('字形必须有 1–2048 笔');
+    if (!Array.isArray(value) || value.length === 0 || value.length > 2048) throw new XingError('glyph.strokeCount');
     let count = 0;
     return value.map((stroke: unknown) => {
-        if (!Array.isArray(stroke) || stroke.length === 0) throw new Error('字形中存在空笔画');
+        if (!Array.isArray(stroke) || stroke.length === 0) throw new XingError('glyph.emptyStroke');
         count += stroke.length;
-        if (count > 20000) throw new Error('字形坐标过多');
+        if (count > 20000) throw new XingError('glyph.tooManyCoordinates');
         return stroke.map((point: unknown) => {
-            if (!Array.isArray(point) || point.length !== 2 || !point.every((n: unknown) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 10000)) throw new Error('字形坐标无效');
+            if (!Array.isArray(point) || point.length !== 2 || !point.every((n: unknown) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 10000)) throw new XingError('glyph.invalidCoordinate');
             return [point[0], point[1]];
         });
     });
 }
 /** 防止超大指数、深层/循环节点或重复展开在求值阶段耗尽资源。 */
 export function evaluateUserNode(node: Node, dictionary: Dictionary): Shape {
-    if (node.kind === 'blank' || node.kind === 'line') throw new Error('不是完整字形');
+    if (node.kind === 'blank' || node.kind === 'line') throw new XingError('glyph.notComplete');
     let budget = 20000;
     const visit = (item: Node, depth: number): void => {
-        if (--budget < 0 || depth > 64) throw new Error('字形结构过大或嵌套过深');
-        if (item.kind === 'line') throw new Error('字形不能包含换行');
-        if (item.kind === 'exp' && (!Number.isInteger(item.power) || Math.abs(item.power) > 64)) throw new Error('用户字形的指数必须为 -64 到 64 的整数');
+        if (--budget < 0 || depth > 64) throw new XingError('glyph.tooLarge');
+        if (item.kind === 'line') throw new XingError('glyph.containsLine');
+        if (item.kind === 'exp' && (!Number.isInteger(item.power) || Math.abs(item.power) > 64)) throw new XingError('glyph.expRange');
         if (item.kind === 'bin') { visit(item.a, depth + 1); visit(item.b, depth + 1); }
         else if (item.kind === 'un' || item.kind === 'exp') visit(item.a, depth + 1);
     };
@@ -37,7 +38,7 @@ export function evaluateUserNode(node: Node, dictionary: Dictionary): Shape {
         if (item.kind === 'bin') return validateResult(compose(evaluate(item.a), evaluate(item.b), item.op, item.rawMod ?? (item.mod ? MODIFIER_FLAGS[item.mod] : '')));
         if (item.kind === 'un') return validateResult(repeat(evaluate(item.a), item.op));
         if (item.kind === 'exp') return validateResult(exponent(evaluate(item.a), item.power));
-        throw new Error('不是完整字形');
+        throw new XingError('glyph.notComplete');
     };
     return evaluate(node);
 }

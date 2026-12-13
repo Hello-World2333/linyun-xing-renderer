@@ -5,6 +5,7 @@ import type { InputRef } from 'antd';
 import { WORDS } from '../data';
 import { getNotedGlyphs, searchGlyphs } from '../xing/notedGlyphs';
 import { Glyph, WordGlyph } from './Glyph';
+import { useT } from '../i18n';
 
 interface Props {
     open: boolean;
@@ -17,6 +18,7 @@ interface Props {
 }
 
 export function SourceCommands({ open, mode, commands, notes, onInsert, onInspect, onClose }: Props) {
+    const t = useT();
     const [query, setQuery] = useState('');
     const [activeIndex, setActiveIndex] = useState(0);
     const inputRef = useRef<InputRef>(null);
@@ -110,7 +112,7 @@ export function SourceCommands({ open, mode, commands, notes, onInsert, onInspec
     return (
         <Modal
             open={open}
-            title={mode === 'commands' ? '命令面板' : '搜索字词与备注字形'}
+            title={mode === 'commands' ? t('source.commandPalette') : t('source.searchWordsTitle')}
             width={680}
             footer={null}
             keyboard={false}
@@ -137,8 +139,8 @@ export function SourceCommands({ open, mode, commands, notes, onInsert, onInspec
                     value={query}
                     allowClear
                     size="large"
-                    placeholder={mode === 'commands' ? '搜索命令或快捷键…' : '搜索中文、英文或备注…'}
-                    aria-label={mode === 'commands' ? '搜索命令' : '搜索字词和备注'}
+                    placeholder={mode === 'commands' ? t('source.searchCommandsPlaceholder') : t('source.searchWordsPlaceholder')}
+                    aria-label={mode === 'commands' ? t('source.searchCommandsAria') : t('source.searchWordsAria')}
                     role="combobox"
                     aria-autocomplete="list"
                     aria-expanded={open}
@@ -157,7 +159,7 @@ export function SourceCommands({ open, mode, commands, notes, onInsert, onInspec
                     id={listId}
                     className="source-command-list"
                     role="listbox"
-                    aria-label={mode === 'commands' ? '命令搜索结果' : '字词搜索结果'}
+                    aria-label={mode === 'commands' ? t('source.commandResultsAria') : t('source.wordResultsAria')}
                 >
                     {Array.from({ length: count }, (_, index) => {
                         const command = mode === 'commands' ? commandResults[index] : undefined;
@@ -187,21 +189,23 @@ export function SourceCommands({ open, mode, commands, notes, onInsert, onInspec
                                     {hit.kind === 'word' ? <WordGlyph word={hit.entry.word} size={40} /> : <Glyph shape={hit.glyph.shape} size={40} />}
                                 </span>}
                                 <span className="source-command-text">
-                                    <span className="source-command-label">{hit?.kind === 'noted' && <Tag color="gold">备注字形</Tag>}{label}</span>
+                                    <span className="source-command-label">{hit?.kind === 'noted' && <Tag color="gold">{t('source.notedGlyph')}</Tag>}{label}</span>
                                     {detail ? <span className="source-command-detail">{detail}</span> : null}
-                                    {note ? <span className="source-command-note">备注：{note}</span> : null}
-                                    {hit && <span className="source-command-tags"><Tag color="gold">{hit.kind === 'word' && hit.entry.type ? hit.entry.type : '词性未标注'}</Tag></span>}
+                                    {note ? <span className="source-command-note">{t('source.notePrefix', { note })}</span> : null}
+                                    {hit && <span className="source-command-tags"><Tag color="gold">{hit.kind === 'word' && hit.entry.type ? hit.entry.type : t('source.noPartOfSpeech')}</Tag></span>}
                                 </span>
                                 {command?.shortcut ? <span className="source-command-shortcut">{command.shortcut}</span> : null}
                             </button>
                         );
                     })}
                 </div>
-                {count === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配结果，换个关键词试试" /> : null}
+                {count === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('source.noResults')} /> : null}
                 <div id={hintId} className="source-command-hint">
-                    {mode === 'words' && <div>搜索范围：全部词典、本地备注及备注字形；备注字形将插入完整源码。</div>}
-                    ↑ ↓ 选择 · Enter {mode === 'commands' ? '执行' : '插入'}
-                    {mode === 'words' ? ' · Shift+Enter 查看词条详情' : ''} · Esc 关闭
+                    {mode === 'words' && <div>{t('source.searchScopeHint')}</div>}
+                    {t('source.paletteSelectHint')} ·{' '}
+                    {mode === 'commands' ? t('source.paletteEnterRun') : t('source.paletteEnterInsert')}
+                    {mode === 'words' ? ` · ${t('source.paletteInspectHint')}` : ''} ·{' '}
+                    {t('source.paletteCloseHint')}
                 </div>
             </div>
         </Modal>
