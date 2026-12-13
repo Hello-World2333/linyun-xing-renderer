@@ -79,5 +79,5 @@ export const editorEn: Record<keyof typeof editorZh, string> = {
     'editor.closePanelAria': 'Close the panel and focus the editor',
     'editor.noteCompletion': 'note',
     'editor.exponentInfo': 'Exponent: enter any finite number',
-    'editor.editorAria': 'Xing XCL editor',
+    'editor.editorAria': 'XCL editor',
 };

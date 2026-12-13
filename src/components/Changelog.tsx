@@ -1,5 +1,6 @@
 import { Modal, Typography } from 'antd';
 import changelog from '../../CHANGELOG.md?raw';
+import { useT } from '../i18n';
 import './Changelog.css';
 
 // 日志只使用二级标题和无序列表；以纯文本渲染，避免 HTML 注入。
@@ -14,7 +15,8 @@ const entries = changelog.split(/^## /m).slice(1).map(section => {
 });
 
 export function Changelog({ open, onClose }: { open: boolean; onClose: () => void }) {
-    return <Modal title="更新日志" open={open} onCancel={onClose} footer={null} width={720}>
+    const t = useT();
+    return <Modal title={t('changelog.title')} open={open} onCancel={onClose} footer={null} width={720}>
         <div className="changelog">
             {entries.map(entry => <article key={`${entry.time}-${entry.title}`} className="changelog-entry">
                 <Typography.Title level={4}>{entry.title}</Typography.Title>

@@ -6,6 +6,7 @@ import { isSingleGlyph, parseDsl } from '../xing/dsl';
 import { evaluateUserNode } from '../xing/glyphValidation';
 import { getNotedGlyphs, searchGlyphs } from '../xing/notedGlyphs';
 import { Glyph, WordGlyph } from './Glyph';
+import { useT } from '../i18n';
 
 export interface DictionaryArticleGeneratorProps {
     open: boolean;
@@ -26,6 +27,7 @@ export function DictionaryArticleGenerator({
     initialDsl,
     notes,
 }: DictionaryArticleGeneratorProps) {
+    const t = useT();
     const [dsl, setDsl] = useState(initialDsl ?? WORDS[0]?.word ?? '');
     const [type, setType] = useState('noun');
     const [query, setQuery] = useState('');
@@ -72,17 +74,17 @@ export function DictionaryArticleGenerator({
             const nodes = parseDsl(dsl, dictionary);
             if (isSingleGlyph(nodes)) shape = evaluateUserNode(nodes[0], dictionary);
         } catch { /* Generation preview below reports invalid input. */ }
-        return { shape, label: entry?.zh || noted?.note || '自定义字形', note: notes[dsl] || noted?.note || entry?.note };
-    }, [dsl, notedGlyphs, notes]);
+        return { shape, label: entry?.zh || noted?.note || t('articles.generator.customGlyph'), note: notes[dsl] || noted?.note || entry?.note };
+    }, [dsl, notedGlyphs, notes, t]);
 
     const preview = useMemo(() => {
         if (!open) return { dsl: '', error: '' };
         try {
             return { dsl: generateDictionaryArticle(dsl, type, dictionary), error: '' };
         } catch (error) {
-            return { dsl: '', error: error instanceof Error ? error.message : '无法生成字典条目' };
+            return { dsl: '', error: error instanceof Error ? error.message : t('articles.generator.generateFailed') };
         }
-    }, [open, dsl, type]);
+    }, [open, dsl, type, t]);
 
     function selectResult(index: number) {
         const hit = results[index];
@@ -100,28 +102,28 @@ export function DictionaryArticleGenerator({
     if (!open) return null;
     return (
         <Modal
-            title="快速生成字典条目"
+            title={t('articles.generator.title')}
             open={open}
             onCancel={onClose}
             footer={[
-                <Button key="cancel" onClick={onClose}>取消</Button>,
-                <Button key="save-as" disabled={previewInvalid} onClick={() => applyPreview(onSaveAs)}>另存为</Button>,
-                <Button key="overwrite" type="primary" disabled={previewInvalid} onClick={() => applyPreview(onGenerate)}>覆盖到当前文章</Button>,
+                <Button key="cancel" onClick={onClose}>{t('common.cancel')}</Button>,
+                <Button key="save-as" disabled={previewInvalid} onClick={() => applyPreview(onSaveAs)}>{t('articles.generator.saveAs')}</Button>,
+                <Button key="overwrite" type="primary" disabled={previewInvalid} onClick={() => applyPreview(onGenerate)}>{t('articles.generator.overwrite')}</Button>,
             ]}
             width={720}
         >
             <div style={{ display: 'grid', gap: 12 }}>
-                <label htmlFor={`${id}-search`}>内置文字或备注字形</label>
+                <label htmlFor={`${id}-search`}>{t('articles.generator.sourceLabel')}</label>
                 <Input
                     id={`${id}-search`}
-                    aria-label="搜索内置文字或备注字形"
+                    aria-label={t('articles.generator.searchAria')}
                     role="combobox"
                     aria-autocomplete="list"
                     aria-expanded={open}
                     aria-controls={listId}
                     aria-activedescendant={selectedIndex >= 0 ? `${id}-option-${selectedIndex}` : undefined}
                     aria-describedby={hintId}
-                    placeholder="搜索词名、中文释义或备注"
+                    placeholder={t('articles.generator.searchPlaceholder')}
                     value={query}
                     allowClear
                     onChange={event => { setQuery(event.target.value); setActiveIndex(0); }}
@@ -139,12 +141,12 @@ export function DictionaryArticleGenerator({
                 />
                 <Segmented
                     block
-                    aria-label="选字分类"
+                    aria-label={t('articles.generator.categoryAria')}
                     value={category}
                     options={[
-                        { label: '全部', value: 'all' },
-                        { label: '内置文字', value: 'builtin' },
-                        { label: '备注字形', value: 'noted' },
+                        { label: t('articles.generator.categoryAll'), value: 'all' },
+                        { label: t('articles.generator.categoryBuiltin'), value: 'builtin' },
+                        { label: t('articles.generator.categoryNoted'), value: 'noted' },
                     ]}
                     onChange={value => { setCategory(value); setActiveIndex(0); }}
                 />
@@ -152,7 +154,7 @@ export function DictionaryArticleGenerator({
                     ref={listRef}
                     id={listId}
                     role="listbox"
-                    aria-label="字形搜索结果"
+                    aria-label={t('articles.generator.resultsAria')}
                     className="source-command-list"
                     style={{ maxHeight: 240, margin: 0 }}
                 >
@@ -177,24 +179,24 @@ export function DictionaryArticleGenerator({
                                     {hit.kind === 'word' ? <WordGlyph word={value} size={40} /> : <Glyph shape={hit.glyph.shape} size={40} />}
                                 </span>
                                 <span className="source-command-text">
-                                    <span className="source-command-label"><Tag>{hit.kind === 'word' ? '内置' : '备注'}</Tag>{label}</span>
+                                    <span className="source-command-label"><Tag>{hit.kind === 'word' ? t('articles.generator.badgeBuiltin') : t('articles.generator.badgeNoted')}</Tag>{label}</span>
                                     <span className="source-command-detail">{value}</span>
-                                    {note && <span className="source-command-note">备注：{note}</span>}
+                                    {note && <span className="source-command-note">{t('articles.generator.noteLine', { note })}</span>}
                                 </span>
-                                {value === dsl && <Tag color="gold">已选</Tag>}
+                                {value === dsl && <Tag color="gold">{t('articles.generator.selected')}</Tag>}
                             </button>
                         );
                     })}
                 </div>
-                {!results.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={category === 'noted' && !notedGlyphs.length ? '暂无备注字形，可在高级区输入自定义 XCL' : '没有匹配结果，换个关键词试试'} />}
-                <div id={hintId} className="source-command-hint">↑ ↓ 浏览 · Enter 选中 · 每类最多显示 60 条，输入关键词可缩小范围</div>
-                <div role="status" aria-label="已选字形" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12, border: '1px solid #d9b36c', borderRadius: 6 }}>
+                {!results.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={category === 'noted' && !notedGlyphs.length ? t('articles.generator.noNoted') : t('articles.generator.noResults')} />}
+                <div id={hintId} className="source-command-hint">{t('articles.generator.hint')}</div>
+                <div role="status" aria-label={t('articles.generator.selectedGlyph')} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12, border: '1px solid #d9b36c', borderRadius: 6 }}>
                     {selected.shape && <Glyph shape={selected.shape} size={64} style={{ flexShrink: 0 }} />}
                     <div className="source-command-text">
-                        <Typography.Text type="secondary">已选字形</Typography.Text>
+                        <Typography.Text type="secondary">{t('articles.generator.selectedGlyph')}</Typography.Text>
                         <span className="source-command-label">{selected.label}</span>
-                        <span className="source-command-detail">{dsl || '尚未选择'}</span>
-                        {selected.note && <span className="source-command-note">备注：{selected.note}</span>}
+                        <span className="source-command-detail">{dsl || t('articles.generator.notChosen')}</span>
+                        {selected.note && <span className="source-command-note">{t('articles.generator.noteLine', { note: selected.note })}</span>}
                     </div>
                 </div>
                 <Collapse
@@ -203,42 +205,42 @@ export function DictionaryArticleGenerator({
                     onChange={keys => setAdvancedKeys(typeof keys === 'string' ? [keys] : keys)}
                     items={[{
                         key: 'custom',
-                        label: '高级：自定义 XCL',
+                        label: t('articles.generator.advanced'),
                         children: <div style={{ display: 'grid', gap: 8 }}>
-                            <label htmlFor={`${id}-dsl`}>完整 XCL 单字</label>
+                            <label htmlFor={`${id}-dsl`}>{t('articles.generator.fullXcl')}</label>
                             <Input
                                 id={`${id}-dsl`}
-                                aria-label="完整 XCL 单字"
+                                aria-label={t('articles.generator.fullXcl')}
                                 value={dsl}
                                 onChange={event => setDsl(event.target.value)}
-                                placeholder="输入内置词名或自定义组合的完整 XCL"
+                                placeholder={t('articles.generator.dslPlaceholder')}
                                 spellCheck={false}
                                 status={preview.error ? 'error' : undefined}
                             />
-                            <Typography.Text type="secondary">修改后直接更新已选字形与生成预览。</Typography.Text>
+                            <Typography.Text type="secondary">{t('articles.generator.dslHint')}</Typography.Text>
                         </div>,
                     }]}
                 />
-                <label htmlFor="dictionary-article-type">条目类型</label>
+                <label htmlFor="dictionary-article-type">{t('articles.generator.entryType')}</label>
                 <Select
                     id="dictionary-article-type"
-                    aria-label="条目类型"
+                    aria-label={t('articles.generator.entryType')}
                     value={type}
-                    options={DICTIONARY_ARTICLE_TYPES.map(item => ({ value: item.value, label: item.label }))}
+                    options={DICTIONARY_ARTICLE_TYPES.map(item => ({ value: item.value, label: t(item.key) }))}
                     onChange={setType}
                     style={{ width: '100%' }}
                 />
                 {preview.error && <Alert type="error" showIcon title={preview.error} />}
-                <Typography.Text type="secondary">“覆盖到当前文章”将替换当前文章内容；“另存为”将新建文章。</Typography.Text>
-                <label htmlFor="dictionary-article-preview">预览 XCL</label>
+                <Typography.Text type="secondary">{t('articles.generator.footerHint')}</Typography.Text>
+                <label htmlFor="dictionary-article-preview">{t('articles.generator.preview')}</label>
                 <Input.TextArea
                     id="dictionary-article-preview"
-                    aria-label="预览 XCL"
+                    aria-label={t('articles.generator.preview')}
                     value={preview.dsl}
                     readOnly
                     autoSize={{ minRows: 7, maxRows: 16 }}
                     spellCheck={false}
-                    placeholder="生成的字典条目 XCL 将显示在这里"
+                    placeholder={t('articles.generator.previewPlaceholder')}
                 />
             </div>
         </Modal>

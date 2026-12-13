@@ -6,6 +6,7 @@ import { makeSignature, similarityHandwriting, type Signature } from '../xing/si
 import type { Vec2 } from '../xing/geometry';
 import { WordGlyph, Glyph } from './Glyph';
 import type { NotedGlyph } from '../xing/notedGlyphs';
+import { useT } from '../i18n';
 
 const SIZE = 300;
 
@@ -39,6 +40,7 @@ interface Props {
 
 /** 手写搜索：在纸上写一个兴语字，按字形相似度找字典里最接近的词。 */
 export function HandwritingSearch({ open, onClose, index, onUse, notedGlyphs, onUseGlyph }: Props) {
+    const t = useT();
     const [strokes, setStrokes] = useState<Vec2[][]>([]);
     const [drawing, setDrawing] = useState<Vec2[] | null>(null);
     // pointerup 时 state 可能还没刷新，用 ref 存一份最新的当前笔画
@@ -150,7 +152,7 @@ export function HandwritingSearch({ open, onClose, index, onUse, notedGlyphs, on
             footer={null}
             width="min(760px, calc(100vw - 24px))"
             className="hw-modal"
-            title="手写搜索"
+            title={t('handwriting.title')}
             styles={{ body: { maxHeight: '75dvh', overflowY: 'auto' } }}
         >
 
@@ -160,7 +162,7 @@ export function HandwritingSearch({ open, onClose, index, onUse, notedGlyphs, on
                 width={SIZE}
                 height={SIZE}
                 viewBox={`0 0 ${SIZE} ${SIZE}`}
-                aria-label="手写字形画板"
+                aria-label={t('handwriting.padAria')}
                 style={{
                     display: 'block',
                     width: '100%',
@@ -229,7 +231,7 @@ export function HandwritingSearch({ open, onClose, index, onUse, notedGlyphs, on
 
             <Space wrap className="hw-actions" style={{ marginTop: 10 }}>
                 <Button icon={<SearchOutlined />} disabled={drawing !== null || index === null} onClick={() => finish(strokes)}>
-                    搜索
+                    {t('common.search')}
                 </Button>
                 <Button
                     disabled={strokes.length === 0 && drawing === null}
@@ -242,10 +244,10 @@ export function HandwritingSearch({ open, onClose, index, onUse, notedGlyphs, on
                     }}
                     icon={<UndoOutlined />}
                 >
-                    撤销
+                    {t('handwriting.undo')}
                 </Button>
                 <Button icon={<DeleteOutlined />} onClick={reset}>
-                    清除
+                    {t('handwriting.clear')}
                 </Button>
             </Space>
 
@@ -253,7 +255,7 @@ export function HandwritingSearch({ open, onClose, index, onUse, notedGlyphs, on
                 {hits === null ? null : hits.length === 0 ? (
                     <Empty
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description="没找到相近的字，多写几笔或换个写法"
+                        description={t('handwriting.noMatch')}
                     />
                 ) : (
                     hits.map((hit) => (

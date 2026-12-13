@@ -40,6 +40,9 @@ export const commonZh = {
     'common.characters': '{count} 字',
     'common.lines': '{count} 行',
     'common.strokes': '{count} 笔',
+    'common.components': '组成部分',
+    'common.body': '正文',
+    'common.typeSeparator': '、',
 } as const;
 
 export const commonEn: Record<keyof typeof commonZh, string> = {
@@ -84,4 +87,7 @@ export const commonEn: Record<keyof typeof commonZh, string> = {
     'common.characters': '{count} characters',
     'common.lines': '{count} lines',
     'common.strokes': '{count} strokes',
+    'common.components': 'Components',
+    'common.body': 'Body',
+    'common.typeSeparator': ', ',
 };

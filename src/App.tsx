@@ -46,6 +46,7 @@ import {
 import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
 import { useI18n } from './i18n';
+import { localizedMessage, XingError } from './i18n/errors';
 import { LocaleMenu } from './components/LocaleMenu';
 import { copyPng, svgToPng } from './xing/imageExport';
 import './workspace.css';
@@ -309,7 +310,7 @@ export default function App() {
     const [messageError, setMessageError] = useState<string | null>(null);
     const [messageLibrary] = useState(() => {
         try { return { items: readMessages(window.localStorage), error: null }; }
-        catch (error) { return { items: [] as XingMessage[], error: error instanceof Error ? error.message : '无法读取本地文章库' }; }
+        catch (error) { return { items: [] as XingMessage[], error: localizedMessage(error, t) }; }
     });
     const [messages, setMessages] = useState(messageLibrary.items);
     const [activeMessageId, setActiveMessageId] = useState<string>(() => {
@@ -1277,8 +1278,8 @@ export default function App() {
             setMessages(next);
             setMessageError(null);
             return true;
-        } catch { setMessageError('无法自动保存文章：浏览器存储不可用或空间不足，请导出备份后重试'); return false; }
-    }, [messageLibrary.error]);
+        } catch { setMessageError(t('app.error.saveLibraryFailed')); return false; }
+    }, [messageLibrary.error, t]);
 
     // Keep the in-memory library current immediately; coalesce disk writes during typing.
     useDeferredSave(useCallback(() => {
@@ -1290,8 +1291,8 @@ export default function App() {
             writeMessages(window.localStorage, emptyDraft ? messages : updateMessageDraft(messages, activeMessageId, dsl, rows));
             setMessageError(null);
             setSaved(true);
-        } catch { setMessageError('无法自动保存文章：浏览器存储不可用或空间不足，请导出备份后重试'); }
-    }, [messages, activeMessageId, messageLibrary.error, dsl, rows]));
+        } catch { setMessageError(t('app.error.saveLibraryFailed')); }
+    }, [messages, activeMessageId, messageLibrary.error, dsl, rows, t]));
     useEffect(() => {
         if (!messages.some(item => item.id === activeMessageId) && dsl.trim() === '|'
             && rows.length === 1 && rows[0].length === 1 && rows[0][0].kind === 'empty') return;
@@ -1312,7 +1313,7 @@ export default function App() {
             setActiveMessageId(item.id);
             setMessageError(null);
             setLibraryOpen(false);
-        } catch (error) { setMessageError(error instanceof Error ? error.message : '无法打开文章'); }
+        } catch (error) { setMessageError(localizedMessage(error, t)); }
     };
     const openDictionaryArticle = useStableCallback((article: DictionaryArticle) => {
         if (articleInspection?.article?.key !== article.key) {
@@ -1378,24 +1379,24 @@ export default function App() {
             if (format === 'svg') saveBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), 'xing-sentence.svg');
             else if (format === 'copy') {
                 await copyPng(svg);
-                setImageStatus({ error: false, text: '图片已复制，可直接粘贴' });
+                setImageStatus({ error: false, text: t('app.copy.imageDone') });
             } else saveBlob(await svgToPng(svg), 'xing-sentence.png');
         } catch (error) {
-            setImageStatus({ error: true, text: error instanceof Error ? error.message : '图片操作失败，请重试' });
+            setImageStatus({ error: true, text: localizedMessage(error, t) });
         } finally { setImageBusy(false); }
-    }, [rows, renderSettings]);
+    }, [rows, renderSettings, t]);
 
     const copyDsl = useCallback(async (spoiler = false) => {
         try {
             if (spoiler) parseDsl(dsl, dictionary);
             const text = spoiler ? encodeSpoilerDsl(dsl) : dsl;
-            if (!navigator.clipboard) throw new Error('当前浏览器无法访问剪贴板，请在本机或 HTTPS 下使用');
+            if (!navigator.clipboard) throw new XingError('app.error.clipboardUnavailable');
             await navigator.clipboard.writeText(text);
-            setCopyStatus(spoiler ? '已复制防剧透分享码' : '已复制 XCL');
+            setCopyStatus(spoiler ? t('app.copy.spoilerDone') : t('app.copy.xclDone'));
         } catch (error) {
-            setCopyStatus(error instanceof Error ? error.message : String(error));
+            setCopyStatus(localizedMessage(error, t));
         }
-    }, [dsl]);
+    }, [dsl, t]);
 
     const pasteSpoilerDsl = () => {
         try {
@@ -1410,7 +1411,7 @@ export default function App() {
             setShareText('');
             setShareError(null);
         } catch (error) {
-            setShareError(error instanceof Error ? error.message : String(error));
+            setShareError(localizedMessage(error, t));
         }
     };
 
@@ -1448,19 +1449,19 @@ export default function App() {
         if (target) dslEditorRef.current?.focusAt(target.pos, target.end);
     };
     const sourceCommands = [
-        { id: 'words', label: '查字：搜索词典与备注并插入', shortcut: 'Ctrl+P', run: () => setSourceCommandMode('words') },
-        { id: 'editor', label: '聚焦源码编辑器', shortcut: 'Ctrl+1', run: focusSource },
-        { id: 'preview', label: '聚焦预览（方向键选字，Enter 返回源码）', shortcut: 'Ctrl+2', run: focusPreview },
-        { id: 'dictionary', label: '打开字典与备注侧栏', shortcut: 'Ctrl+Shift+D', run: () => openSourceSidebar('dictionary') },
-        { id: 'sidebar', label: '打开或收起查字侧栏', shortcut: 'Ctrl+B', run: () => setSourceSidebarOpen(value => !value) },
-        { id: 'search', label: '源码查找与替换', shortcut: 'Ctrl+F / Ctrl+H', run: () => dslEditorRef.current?.search() },
-        { id: 'line', label: '跳转源码行号', shortcut: 'Ctrl+G', run: () => dslEditorRef.current?.gotoLine() },
-        { id: 'format', label: '格式化源码', shortcut: 'Shift+Alt+F', run: formatDsl },
-        { id: 'complete', label: '触发源码补全', shortcut: 'Ctrl+Space', run: () => dslEditorRef.current?.complete() },
-        { id: 'tabfocus', label: '切换 Tab 焦点导航模式（Tab 可离开编辑器）', shortcut: 'Ctrl+M', run: () => dslEditorRef.current?.toggleTabFocus() },
-        { id: 'problem', label: '定位下一个语法错误', shortcut: 'F8 / Shift+F8', run: () => jumpProblem() },
-        { id: 'library', label: '打开文章库', shortcut: '', run: () => setLibraryOpen(true) },
-        { id: 'settings', label: '聚焦预览渲染参数', shortcut: '', run: () => document.querySelector<HTMLElement>('.source-preview-panel .ant-collapse-header')?.focus() },
+        { id: 'words', label: t('app.command.words'), shortcut: 'Ctrl+P', run: () => setSourceCommandMode('words') },
+        { id: 'editor', label: t('app.command.editor'), shortcut: 'Ctrl+1', run: focusSource },
+        { id: 'preview', label: t('app.command.preview'), shortcut: 'Ctrl+2', run: focusPreview },
+        { id: 'dictionary', label: t('app.command.dictionary'), shortcut: 'Ctrl+Shift+D', run: () => openSourceSidebar('dictionary') },
+        { id: 'sidebar', label: t('app.command.sidebar'), shortcut: 'Ctrl+B', run: () => setSourceSidebarOpen(value => !value) },
+        { id: 'search', label: t('app.command.search'), shortcut: 'Ctrl+F / Ctrl+H', run: () => dslEditorRef.current?.search() },
+        { id: 'line', label: t('app.command.line'), shortcut: 'Ctrl+G', run: () => dslEditorRef.current?.gotoLine() },
+        { id: 'format', label: t('app.command.format'), shortcut: 'Shift+Alt+F', run: formatDsl },
+        { id: 'complete', label: t('app.command.complete'), shortcut: 'Ctrl+Space', run: () => dslEditorRef.current?.complete() },
+        { id: 'tabfocus', label: t('app.command.tabFocus'), shortcut: 'Ctrl+M', run: () => dslEditorRef.current?.toggleTabFocus() },
+        { id: 'problem', label: t('app.command.problem'), shortcut: 'F8 / Shift+F8', run: () => jumpProblem() },
+        { id: 'library', label: t('app.command.library'), shortcut: '', run: () => setLibraryOpen(true) },
+        { id: 'settings', label: t('app.command.settings'), shortcut: '', run: () => document.querySelector<HTMLElement>('.source-preview-panel .ant-collapse-header')?.focus() },
     ];
     useEffect(() => {
         if (view !== 'source') return;
@@ -1510,11 +1511,11 @@ export default function App() {
                 selectedNode={selectedNode} selectedShape={selectedShape}
                 ready={index !== null} notes={notes} noteKey={selectedNoteKey}
                 onSaveNote={saveNote} onExportNotes={exportNotes} onImportNotes={importNotes}
-                selected={selection === null ? '未选中' : `第 ${selection.row + 1} 行 ${selection.col + 1} 列`}
+                selected={selection === null ? t('app.dictionary.selectionEmpty') : t('app.dictionary.selectionCell', { row: selection.row + 1, col: selection.col + 1 })}
                 onOpen={setDrawerWord}
                 onUse={useDictionaryWord} />
             {index === null && <Text type="secondary" style={{ fontSize: 12 }}>
-                索引建立中 {Math.round(progress * 100)}%
+                {t('app.dictionary.indexing', { percent: Math.round(progress * 100) })}
             </Text>}
         </>
     );
@@ -1531,10 +1532,10 @@ export default function App() {
                 <div className="app">
                     <header className="app-header">
                         <div>
-                            <div className="app-title">林芸的兴语渲染器</div>
+                            <div className="app-title">{t('app.title')}</div>
                             <div className="app-subtitle">
-                                图形化拼字的兴语编辑器
-                                <span className="save-indicator" role="status"><CheckCircleOutlined /> {messageError ? '保存失败' : saved ? '已自动保存' : '自动保存'}</span>
+                                {t('app.subtitle')}
+                                <span className="save-indicator" role="status"><CheckCircleOutlined /> {messageError ? t('app.save.failed') : saved ? t('app.save.saved') : t('app.save.pending')}</span>
                             </div>
                         </div>
                         <Space className="header-actions" wrap>
@@ -1545,40 +1546,40 @@ export default function App() {
                                     setMobilePanel('editor');
                                 }}
                                 options={[
-                                    { label: <><FormOutlined /> 编辑</>, value: 'edit' },
-                                    { label: <><CodeOutlined /> 源码</>, value: 'source' },
-                                    { label: <><FileImageOutlined /> 渲染</>, value: 'render' },
+                                    { label: <><FormOutlined /> {t('app.view.edit')}</>, value: 'edit' },
+                                    { label: <><CodeOutlined /> {t('app.view.source')}</>, value: 'source' },
+                                    { label: <><FileImageOutlined /> {t('app.view.render')}</>, value: 'render' },
                                 ]}
                             />
-                            {view === 'source' && <Button onClick={() => setSourceCommandMode('commands')} title="Ctrl+Shift+P">命令 / 快捷键</Button>}
-                            {view === 'source' && <Button icon={<BookOutlined />} onClick={() => openSourceSidebar('palette')} title="Ctrl+B">查字 / 字典</Button>}
+                            {view === 'source' && <Button onClick={() => setSourceCommandMode('commands')} title="Ctrl+Shift+P">{t('app.commands')}</Button>}
+                            {view === 'source' && <Button icon={<BookOutlined />} onClick={() => openSourceSidebar('palette')} title="Ctrl+B">{t('app.lookupShort')}</Button>}
                             <Button icon={<EditOutlined />} onClick={() => setHwOpen(true)}>
-                                手写搜索
+                                {t('app.handwriting')}
                             </Button>
-                            <Button icon={<FolderOpenOutlined />} onClick={() => setLibraryOpen(true)}>文章库</Button>
-                            <Button icon={<CalculatorOutlined />} onClick={() => setUnitsOpen(true)}>单位 / 进制换算</Button>
-                            <Tooltip title="支持哪些写法？">
+                            <Button icon={<FolderOpenOutlined />} onClick={() => setLibraryOpen(true)}>{t('app.library')}</Button>
+                            <Button icon={<CalculatorOutlined />} onClick={() => setUnitsOpen(true)}>{t('app.units')}</Button>
+                            <Tooltip title={t('app.help.tooltip')}>
                                 <Button
                                     icon={<QuestionCircleOutlined />}
                                     onClick={() => setHelpOpen(true)}
                                 >
-                                    XCL 说明
+                                    {t('app.help')}
                                 </Button>
                             </Tooltip>
                             <Dropdown menu={{ items: [
-                                { key: 'changelog', icon: <BookOutlined />, label: '更新日志', onClick: () => setChangelogOpen(true) },
+                                { key: 'changelog', icon: <BookOutlined />, label: t('app.menu.changelog'), onClick: () => setChangelogOpen(true) },
                                 ...(view === 'source' ? [] : [
-                                { key: 'random', icon: <ReloadOutlined />, label: '随机一字', onClick: randomWord },
+                                { key: 'random', icon: <ReloadOutlined />, label: t('app.menu.randomWord'), onClick: randomWord },
                                 { type: 'divider' as const },
-                                { key: 'clear', icon: <ClearOutlined />, label: '清空书写板', danger: true, onClick: () => {
+                                { key: 'clear', icon: <ClearOutlined />, label: t('app.menu.clearBoard'), danger: true, onClick: () => {
                                     pushHistory({ rows, clip }); applySnapshot(initialRows()); setDsl(DEFAULT_DSL);
                                 } },
-                                { key: 'reset', icon: <ReloadOutlined />, label: '重置书写板和剪切板', danger: true, onClick: () => {
+                                { key: 'reset', icon: <ReloadOutlined />, label: t('app.menu.resetBoard'), danger: true, onClick: () => {
                                     pushHistory({ rows, clip }); applySnapshot(initialRows(), []); setDsl(DEFAULT_DSL);
                                 } },
                                 ]),
                             ] }} trigger={['click']}>
-                                <Button icon={<MoreOutlined />} aria-label="更多工具" title="更多工具" />
+                                <Button icon={<MoreOutlined />} aria-label={t('app.more')} title={t('app.more')} />
                             </Dropdown>
                             <LocaleMenu />
                         </Space>
@@ -1586,10 +1587,10 @@ export default function App() {
 
                     {messageError && <Alert showIcon type="error" title={messageError} />}
                     {articleInspection?.warning && <Alert showIcon type="warning" style={{ margin: '14px 14px 0' }}
-                        title={`字典条目格式警告：${articleInspection.warning}`}
-                        description={<div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>预期：{articleInspection.expected}</div>} />}
+                        title={t('app.article.warning', { warning: articleInspection.warningKey ? t(articleInspection.warningKey, articleInspection.warningParams) : articleInspection.warning })}
+                        description={<div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t('app.article.expected', { expected: articleInspection.expectedKey ? t(articleInspection.expectedKey, articleInspection.expectedParams) : articleInspection.expected ?? '' })}</div>} />}
                     {articleInspection?.article && <Alert showIcon type="info" style={{ margin: '14px 14px 0' }}
-                        title={`字典条目 · ${articleInspection.article.typeLabel}`} />}
+                        title={t('app.article.entry', { type: articleInspection.article.typeKeys.map(key => t(key)).join(t('common.typeSeparator')) })} />}
                     <main className={`app-grid${view === 'source' ? ' source-workspace' : ''}`} data-mobile-panel={mobilePanel}>
                         <section className="col col-left" style={view === 'source' ? { display: 'none' } : undefined}>
                             {palettePanel}
@@ -1600,10 +1601,10 @@ export default function App() {
                                 <div className="panel">
                                     <div className="panel-title">
                                         <span className="panel-heading">
-                                            <FormOutlined /> 编辑
+                                            <FormOutlined /> {t('app.editor.title')}
                                             <Text type="secondary" style={{ fontSize: 12 }}>
                                                 {' '}
-                                                · {rowsCount} 行 {cellsCount} 格
+                                                · {t('app.editor.counts', { rows: rowsCount, cells: cellsCount })}
                                             </Text>
                                         </span>
                                         <Space wrap>
@@ -1612,21 +1613,21 @@ export default function App() {
                                                 icon={<UndoOutlined />}
                                                 disabled={!canUndo}
                                                 onClick={undo}
-                                                title="撤销（Ctrl+Z）"
+                                                title={t('app.editor.undoTitle')}
                                             >
-                                                撤销
+                                                {t('app.editor.undo')}
                                             </Button>
                                             <Button
                                                 size="small"
                                                 icon={<RedoOutlined />}
                                                 disabled={!canRedo}
                                                 onClick={redo}
-                                                title="重做（Ctrl+Shift+Z）"
+                                                title={t('app.editor.redoTitle')}
                                             >
-                                                重做
+                                                {t('app.editor.redo')}
                                             </Button>
                                             <Button size="small" icon={<CopyOutlined />} onClick={() => void copyDsl()}>
-                                                复制 XCL
+                                                {t('app.editor.copyDsl')}
                                             </Button>
                                             <Button
                                                 size="small"
@@ -1634,14 +1635,14 @@ export default function App() {
                                                 onClick={exportSvg}
                                                 disabled={selectedShape === null}
                                             >
-                                                导出选中字
+                                                {t('app.editor.exportSelected')}
                                             </Button>
                                         </Space>
                                     </div>
 
                                     <div className="fn-menu-wrap">
                                         <Text type="secondary" style={{ fontSize: 12 }}>
-                                            结构函数
+                                            {t('app.editor.functions')}
                                         </Text>
                                         <FunctionMenu
                                             onApply={(key) => {
@@ -1688,16 +1689,16 @@ export default function App() {
                                     {selection !== null && selectedSubNode !== null ? (
                                         <div className="selection-bar">
                                             <Text type="secondary" style={{ fontSize: 12 }}>
-                                                选中：{selection.row + 1}-{selection.col + 1}
+                                                {t('app.editor.selection', { row: selection.row + 1, col: selection.col + 1 })}
                                                 {selection.path.length > 0
-                                                    ? ` · 路径 ${selection.path.join('.')}`
+                                                    ? t('app.editor.path', { path: selection.path.join('.') })
                                                     : ''}
                                             </Text>
                                             <Space wrap>
                                                 {selectedSubNode?.kind === 'exp' ? (
                                                     <Space size={6}>
                                                         <Text type="secondary" style={{ fontSize: 12 }}>
-                                                            指数
+                                                            {t('app.editor.exponent')}
                                                         </Text>
                                                         <Space.Compact>
                                                             <Button
@@ -1732,7 +1733,7 @@ export default function App() {
                                                     <Select
                                                         size="small"
                                                         allowClear
-                                                        placeholder="修饰符"
+                                                        placeholder={t('app.editor.modifierPlaceholder')}
                                                         style={{ width: 132 }}
                                                         value={selectedBin?.mod}
                                                         options={selectedModifiers.map((mod) => ({
@@ -1743,19 +1744,19 @@ export default function App() {
                                                     />
                                                 ) : null}
                                                 <Button size="small" icon={<CopyOutlined />} onClick={() => selectedCells.length ? copyCells(selectedCells) : copyToClipboard(selectedSubNode)}>
-                                                    {selectedCells.length ? `复制选中 ${selectedCells.length} 字` : '复制选中'}
+                                                    {selectedCells.length ? t('app.editor.copySelectedCount', { count: selectedCells.length }) : t('app.editor.copySelected')}
                                                 </Button>
                                                 <Button size="small" icon={<ArrowLeftOutlined />} disabled={selection.col === 0} onClick={() => handleMoveCellTo(selection, selection.row, selection.col - 1)}>
-                                                    前移
+                                                    {t('app.editor.movePrev')}
                                                 </Button>
                                                 <Button size="small" icon={<ArrowRightOutlined />} disabled={selection.col >= (rows[selection.row]?.length ?? 0) - 1} onClick={() => handleMoveCellTo(selection, selection.row, selection.col + 2)}>
-                                                    后移
+                                                    {t('app.editor.moveNext')}
                                                 </Button>
                                                 <Button size="small" icon={<AppstoreOutlined />} onClick={unwrapAt}>
-                                                    解包
+                                                    {t('app.editor.unwrap')}
                                                 </Button>
                                                 <Button size="small" icon={<ClearOutlined />} danger onClick={clearAt}>
-                                                    清除
+                                                    {t('app.editor.clearNode')}
                                                 </Button>
                                             </Space>
                                         </div>
@@ -1764,7 +1765,7 @@ export default function App() {
                             ) : view === 'render' ? (
                                 <div className="panel">
                                     <div className="panel-title">
-                                        <span className="panel-heading"><FileImageOutlined /> 渲染</span>
+                                        <span className="panel-heading"><FileImageOutlined /> {t('app.render.title')}</span>
                                         <Space wrap>
                                             <Segmented
                                                 size="small"
@@ -1775,8 +1776,8 @@ export default function App() {
                                                     setRenderSettings(current => ({ ...current, stroke: THEMES[name].fg, background: THEMES[name].bg }));
                                                 }}
                                                 options={[
-                                                    { label: '墨纸', value: 'ink' },
-                                                    { label: '白纸', value: 'paper' },
+                                                    { label: t('app.render.ink'), value: 'ink' },
+                                                    { label: t('app.render.paper'), value: 'paper' },
                                                 ]}
                                             />
                                             <Button
@@ -1785,7 +1786,7 @@ export default function App() {
                                                 disabled={imageBusy}
                                                 onClick={() => void exportSentence('svg')}
                                             >
-                                                导出 SVG
+                                                {t('app.render.exportSvg')}
                                             </Button>
                                             <Button
                                                 size="small"
@@ -1793,17 +1794,17 @@ export default function App() {
                                                 disabled={imageBusy}
                                                 onClick={() => void exportSentence('png')}
                                             >
-                                                导出 PNG
+                                                {t('app.render.exportPng')}
                                             </Button>
                                             <Button size="small" type="primary" icon={<CopyOutlined />} loading={imageBusy}
-                                                onClick={() => void exportSentence('copy')}>复制图片</Button>
+                                                onClick={() => void exportSentence('copy')}>{t('app.render.copyImage')}</Button>
                                         </Space>
                                     </div>
                                     {imageStatus && <Alert showIcon closable onClose={() => setImageStatus(null)}
                                         type={imageStatus.error ? 'error' : 'success'} title={imageStatus.text} style={{ marginBottom: 10 }} />}
                                     <RenderSettingsPanel value={renderSettings} onChange={setRenderSettings}
                                         defaults={{ stroke: THEMES[themeName].fg, background: THEMES[themeName].bg }} />
-                                    {renderSaveError && <Alert type="warning" title="浏览器无法保存渲染参数，当前设置仅在本次页面中有效。" />}
+                                    {renderSaveError && <Alert type="warning" title={t('app.render.saveError')} />}
                                     <div className="render-paper" style={{ background: palette.bg }}>
                                         <RenderView
                                             renderSettings={renderSettings}
@@ -1823,17 +1824,17 @@ export default function App() {
                             {view !== 'source' && <div className="panel">
                                 <div className="panel-title">
                                     <span>
-                                        <ScissorOutlined /> 剪切板
+                                        <ScissorOutlined /> {t('app.clipboard.title')}
                                         <Text type="secondary" style={{ fontSize: 12 }}>
                                             {' '}
-                                            · {clip.length} 条
+                                            · {t('app.clipboard.count', { count: clip.length })}
                                         </Text>
                                     </span>
                                     <Space wrap>
                                         <Popconfirm
-                                            title="清空剪切板？"
-                                            okText="清空"
-                                            cancelText="取消"
+                                            title={t('app.clipboard.clearTitle')}
+                                            okText={t('app.clipboard.clearOk')}
+                                            cancelText={t('common.cancel')}
                                             onConfirm={() => setClipWithHistory([])}
                                         >
                                             <Button
@@ -1841,7 +1842,7 @@ export default function App() {
                                                 disabled={clip.length === 0}
                                                 icon={<ClearOutlined />}
                                             >
-                                                清空剪切板
+                                                {t('app.clipboard.clear')}
                                             </Button>
                                         </Popconfirm>
                                     </Space>
@@ -1867,26 +1868,26 @@ export default function App() {
                                         deleteByPayload(readPayload(event));
                                     }}
                                 >
-                                    <DeleteOutlined /> 拖到此处删除
+                                    <DeleteOutlined /> {t('app.clipboard.deleteZone')}
                                 </div>
                             </div>}
 
                             <div className={`panel${view === 'source' ? ' source-editor-panel' : ''}`}>
                                 <div className="panel-title">
-                                    <span className="panel-heading"><CodeOutlined /> {view === 'source' ? '源码 · XCL' : 'XCL'} <Tooltip title="Xing Composition Language · Ctrl+Enter 插入 line() 并换行"><QuestionCircleOutlined /></Tooltip></span>
+                                    <span className="panel-heading"><CodeOutlined /> {view === 'source' ? t('app.source.title') : 'XCL'} <Tooltip title={t('app.source.tooltip')}><QuestionCircleOutlined /></Tooltip></span>
                                     <Space wrap>
-                                        <Button size="small" icon={<CodeOutlined />} onClick={formatDsl} title="Shift+Alt+F">格式化</Button>
-                                        <Button size="small" icon={<ShareAltOutlined />} onClick={() => void copyDsl(true)}>防剧透复制</Button>
-                                        <Button size="small" icon={<CopyOutlined />} onClick={() => { setShareOpen(true); setShareError(null); }}>防剧透粘贴</Button>
+                                        <Button size="small" icon={<CodeOutlined />} onClick={formatDsl} title="Shift+Alt+F">{t('app.source.format')}</Button>
+                                        <Button size="small" icon={<ShareAltOutlined />} onClick={() => void copyDsl(true)}>{t('app.source.spoilerCopy')}</Button>
+                                        <Button size="small" icon={<CopyOutlined />} onClick={() => { setShareOpen(true); setShareError(null); }}>{t('app.source.spoilerPaste')}</Button>
                                     </Space>
                                     {dslError !== null ? (
-                                        <Tag color="red">语法错误</Tag>
+                                        <Tag color="red">{t('app.source.syntaxError')}</Tag>
                                     ) : (
-                                        <Tag color="green">语法正确</Tag>
+                                        <Tag color="green">{t('app.source.syntaxOk')}</Tag>
                                     )}
                                 </div>
                                 {copyStatus !== null ? <Alert closable onClose={() => setCopyStatus(null)} title={copyStatus} style={{ marginBottom: 8 }} /> : null}
-                                {view === 'source' && <div className="source-keyboard-hint">Ctrl+P 查字 · Ctrl+Shift+P 命令 · Ctrl+1/2 源码/预览 · Ctrl+F 查找 · F8 问题</div>}
+                                {view === 'source' && <div className="source-keyboard-hint">{t('app.source.keyboardHint')}</div>}
                                 <DslEditor ref={dslEditorRef} value={dsl} onChange={handleDslChange}
                                     onFormat={formatDsl} onCursorChange={(cursor, text) => {
                                         setSourceCursor(cursor);
@@ -1896,15 +1897,15 @@ export default function App() {
                                                 ? current : { ...at, path: [] });
                                         }
                                     }} error={dslError} notes={notes} />
-                                <div className="dsl-problems" aria-label="XCL 问题面板">
-                                    <div className="dsl-problems-title">问题 · {dslErrors.length}</div>
+                                <div className="dsl-problems" aria-label={t('app.problems.aria')}>
+                                    <div className="dsl-problems-title">{t('app.problems.title', { count: dslErrors.length })}</div>
                                     {dslErrors.length === 0 ? (
-                                        <div className="dsl-problems-empty">没有语法错误</div>
+                                        <div className="dsl-problems-empty">{t('app.problems.empty')}</div>
                                     ) : dslErrors.map((error, index) => (
                                         <button type="button" className="dsl-problem" key={`${error.pos}-${index}`}
                                             onClick={() => dslEditorRef.current?.focusAt(error.pos, error.end)}>
                                             <span className="dsl-problem-location">{error.line}:{error.column}–{error.endLine}:{error.endColumn}</span>
-                                            <span>{error.message}</span>
+                                            <span>{error.key ? t(error.key, error.params) : error.message}</span>
                                         </button>
                                     ))}
                                 </div>
@@ -1919,7 +1920,7 @@ export default function App() {
                                         dslEditorRef.current?.focusAt(span.from, span.to);
                                     }
                                 }} />}
-                            {view === 'source' && renderSaveError && <Alert type="warning" title="浏览器无法保存渲染参数，当前设置仅在本次页面中有效。" />}
+                            {view === 'source' && renderSaveError && <Alert type="warning" title={t('app.render.saveError')} />}
                         </section>
 
                         <section className="col col-right" style={view === 'source' ? { display: 'none' } : undefined}>
@@ -1927,17 +1928,17 @@ export default function App() {
                         </section>
                     </main>
 
-                    {view !== 'source' && <nav className="mobile-nav" aria-label="工作区切换">
+                    {view !== 'source' && <nav className="mobile-nav" aria-label={t('app.mobile.aria')}>
                         {([
-                            ['editor', '书写板'],
-                            ['palette', '部件库'],
-                            ['dictionary', '字典 / 备注'],
+                            ['editor', 'app.mobile.board'],
+                            ['palette', 'app.mobile.palette'],
+                            ['dictionary', 'app.mobile.dictionary'],
                         ] as const).map(([key, label]) => (
                             <button key={key} type="button" aria-pressed={mobilePanel === key}
-                                onClick={() => setMobilePanel(key)}>{key === 'editor' ? <FormOutlined /> : key === 'palette' ? <AppstoreOutlined /> : <BookOutlined />} {label}</button>
+                                onClick={() => setMobilePanel(key)}>{key === 'editor' ? <FormOutlined /> : key === 'palette' ? <AppstoreOutlined /> : <BookOutlined />} {t(label)}</button>
                         ))}
                     </nav>}
-                    <Drawer title="查字 / 字典" open={view === 'source' && sourceSidebarOpen}
+                    <Drawer title={t('app.drawer.title')} open={view === 'source' && sourceSidebarOpen}
                         onClose={() => { setSourceSidebarOpen(false); dslEditorRef.current?.focus(); }}
                         afterOpenChange={open => { if (open) document.querySelector<HTMLInputElement>('.source-lookup .ant-tabs-tabpane-active input')?.focus(); }} size={440} mask={false} destroyOnHidden={false}>
                         <div className="source-lookup" onDragStartCapture={event => event.preventDefault()}>
@@ -1945,8 +1946,8 @@ export default function App() {
                                 setSourceSidebarTab(tab);
                                 requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.source-lookup .ant-tabs-tabpane-active input')?.focus());
                             }} items={[
-                                { key: 'palette', label: '查字 / 部件库', children: palettePanel },
-                                { key: 'dictionary', label: '字典 / 备注', children: dictionaryPanel },
+                                { key: 'palette', label: t('app.drawer.palette'), children: palettePanel },
+                                { key: 'dictionary', label: t('app.drawer.dictionary'), children: dictionaryPanel },
                             ]} />
                         </div>
                     </Drawer>
@@ -1970,10 +1971,10 @@ export default function App() {
                         }}
                         onOpen={setDrawerWord}
                     />
-                    <Modal title="防剧透粘贴" open={shareOpen} onCancel={() => setShareOpen(false)}
-                        okText="粘贴" cancelText="取消" onOk={pasteSpoilerDsl}>
-                        <p>请在下方输入十六进制文本</p>
-                        <Input.TextArea aria-label="防剧透分享码" value={shareText}
+                    <Modal title={t('app.share.title')} open={shareOpen} onCancel={() => setShareOpen(false)}
+                        okText={t('app.share.paste')} cancelText={t('common.cancel')} onOk={pasteSpoilerDsl}>
+                        <p>{t('app.share.hint')}</p>
+                        <Input.TextArea aria-label={t('app.share.aria')} value={shareText}
                             onChange={(event) => { setShareText(event.target.value); setShareError(null); }}
                             autoSize={{ minRows: 4, maxRows: 10 }} spellCheck={false} />
                         {shareError !== null ? <Alert type="error" title={shareError} style={{ marginTop: 8 }} /> : null}
