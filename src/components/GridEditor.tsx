@@ -9,7 +9,9 @@ import { normalizeRenderSettings, type RenderSettings } from '../xing/renderSett
 import { Glyph } from './Glyph';
 import type { EditorNode } from '../xing/editor';
 import type { BinOp, UnOp } from '../xing/geometry';
-import { BIN_LABELS, UN_LABELS } from './labels';
+import { BIN_LABEL_KEYS, UN_LABEL_KEYS } from './labels';
+import { useT } from '../i18n';
+import type { MessageKey } from '../i18n';
 import { isNativeCopyTarget, orderedCells, type CellAddress, type CellBatch } from './multiselect';
 export type { CellAddress, CellBatch } from './multiselect';
 
@@ -23,25 +25,25 @@ type FnKey = `bin:${BinOp}` | `un:${UnOp}` | 'exp';
 
 interface FnSpec {
     key: FnKey;
-    label: string;
+    label: MessageKey;
 }
 
 const FN_SPECS: FnSpec[] = [
-    ...(['lr', 'ud'] as BinOp[]).map((op) => ({ key: `bin:${op}` as FnKey, label: BIN_LABELS[op] })),
+    ...(['lr', 'ud'] as BinOp[]).map((op) => ({ key: `bin:${op}` as FnKey, label: BIN_LABEL_KEYS[op] })),
     ...(['oi', 'ou', 'od', 'ol', 'or', 'our', 'oul', 'odr', 'odl'] as BinOp[]).map((op) => ({
         key: `bin:${op}` as FnKey,
-        label: BIN_LABELS[op],
+        label: BIN_LABEL_KEYS[op],
     })),
-    { key: 'bin:over', label: BIN_LABELS.over },
+    { key: 'bin:over', label: BIN_LABEL_KEYS.over },
     ...(['d', 'vd', 't', 'q', 'shrink'] as UnOp[]).map((op) => ({
         key: `un:${op}` as FnKey,
-        label: UN_LABELS[op],
+        label: UN_LABEL_KEYS[op],
     })),
     ...(['flr', 'fud', 'fb'] as UnOp[]).map((op) => ({
         key: `un:${op}` as FnKey,
-        label: UN_LABELS[op],
+        label: UN_LABEL_KEYS[op],
     })),
-    { key: 'exp', label: '指数' },
+    { key: 'exp', label: 'labels.fn.exp' },
 ];
 
 /** 用两个小方块示意结构关系。 */
@@ -144,6 +146,7 @@ function FnIcon({ op }: { op: string }) {
 }
 
 export function FunctionMenu({ onApply }: { onApply?: (key: string) => void }) {
+    const t = useT();
     return (
         <div className="fn-menu">
             {FN_SPECS.map((spec) => (
@@ -160,7 +163,7 @@ export function FunctionMenu({ onApply }: { onApply?: (key: string) => void }) {
                     onClick={() => onApply?.(spec.key)}
                 >
                     <FnIcon op={spec.key} />
-                    <span>{spec.label}</span>
+                    <span>{t(spec.label)}</span>
                 </button>
             ))}
         </div>
@@ -304,6 +307,7 @@ function NodeBox({
     source,
     onCopy,
 }: NodeBoxProps) {
+    const t = useT();
     const [hover, setHover] = useState(false);
     const key = pathKey(path);
     const absLeft = toPx(box.minX, size);
@@ -370,11 +374,11 @@ function NodeBox({
 
     const title =
         node.kind === 'bin'
-            ? `${BIN_LABELS[node.op]}${node.mod ? ` · ${node.mod}` : ''}`
+            ? `${t(BIN_LABEL_KEYS[node.op])}${node.mod ? ` · ${node.mod}` : ''}`
             : node.kind === 'un'
-              ? UN_LABELS[node.op]
+              ? t(UN_LABEL_KEYS[node.op])
               : node.kind === 'exp'
-                ? `指数 +${node.power}`
+                ? t('labels.fn.expPower', { power: node.power })
                 : undefined;
 
     if (overlay) {

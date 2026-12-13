@@ -43,6 +43,10 @@ import {
     ReloadOutlined,
     UndoOutlined,
 } from '@ant-design/icons';
+import enUS from 'antd/locale/en_US';
+import zhCN from 'antd/locale/zh_CN';
+import { useI18n } from './i18n';
+import { LocaleMenu } from './components/LocaleMenu';
 import { copyPng, svgToPng } from './xing/imageExport';
 import './workspace.css';
 import { dictionary, WORDS } from './data';
@@ -85,7 +89,7 @@ import { Changelog } from './components/Changelog';
 import { moveClipboardNode, moveClipboardNodes, placeClipboardNodes } from './components/clipboard';
 import { DictionaryPanel, HelpModal, WordDrawer, type MatchResult } from './components/Dictionary';
 import { HandwritingSearch } from './components/HandwritingSearch';
-import { MODIFIER_LABELS } from './components/labels';
+import { MODIFIER_LABEL_KEYS } from './components/labels';
 
 import { encodeSpoilerDsl, decodeSpoilerDsl } from './xing/share';
 import { canonicalWordName } from './xing/wordNames';
@@ -277,6 +281,7 @@ function initialRows(): EditorNode[][] {
 }
 
 export default function App() {
+    const { locale, t } = useI18n();
     const [selectedCells, setSelectedCells] = useState<CellAddress[]>([]);
     const [selectedClipCells, setSelectedClipCells] = useState<CellAddress[]>([]);
     const [rows, setRows] = useState<EditorNode[][]>(() => {
@@ -1520,6 +1525,7 @@ export default function App() {
         <ConfigProvider
             theme={APP_THEME}
             button={BUTTON_CONFIG}
+            locale={locale === 'en' ? enUS : zhCN}
         >
             <AntApp>
                 <div className="app">
@@ -1574,6 +1580,7 @@ export default function App() {
                             ] }} trigger={['click']}>
                                 <Button icon={<MoreOutlined />} aria-label="更多工具" title="更多工具" />
                             </Dropdown>
+                            <LocaleMenu />
                         </Space>
                     </header>
 
@@ -1730,7 +1737,7 @@ export default function App() {
                                                         value={selectedBin?.mod}
                                                         options={selectedModifiers.map((mod) => ({
                                                             value: mod,
-                                                            label: MODIFIER_LABELS[mod],
+                                                            label: t(MODIFIER_LABEL_KEYS[mod]),
                                                         }))}
                                                         onChange={setModifier}
                                                     />
